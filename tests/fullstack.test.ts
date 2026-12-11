@@ -5,24 +5,17 @@ const fixture = vi.hoisted(() => ({
   forward: vi.fn(),
 }))
 vi.mock("@/utils/environment", () => ({
+  nodeEnv: "test",
   oauthCookiePrefix: "gorth",
   appUrl: "http://localhost:3032",
   authUrl: "http://localhost:3000",
   oauthClientId: "reader",
   oauthClientSecret: "fixture-confidential-secret",
-  oauthAudience: "http://localhost:3032",
   sessionSecret: "fixture-only-secret-at-least-32-bytes",
   isProduction: false,
   rateLimitEnabled: false,
   oauthReadScope: "reader:read",
   oauthWriteScope: "reader:write",
-  oauthNotifyAudience: "http://localhost:5052",
-  oauthResourceAudience: "http://localhost:5053",
-  oauthDiscoveryAudience: "http://localhost:5054",
-  oauthMediaAudience: "http://localhost:5057",
-  oauthPaymentAudience: "http://localhost:5055",
-  oauthBillingAudience: "http://localhost:5056",
-  oauthInsightAudience: "http://localhost:5058",
 }))
 vi.mock("@/database", () => ({ getDatabase: fixture.database }))
 vi.mock("@/lib/auth/server", () => ({
@@ -34,7 +27,7 @@ vi.mock("@/models/session", () => ({
   rawReadAppIdentity: fixture.credentials,
   rawReadAppCredentials: fixture.credentials,
 }))
-vi.mock("@/services/route", () => ({ rawForwardRouteRequest: fixture.forward }))
+vi.mock("@/services/route-forwarding", () => ({ rawForwardRouteRequest: fixture.forward }))
 import { createApp } from "./http-app"
 beforeEach(() => {
   vi.resetAllMocks()
@@ -165,3 +158,13 @@ it.each([
       expect(input.url.searchParams.get("application")).toBe("reader")
   }
 )
+vi.mock("@/services/platform-service", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/services/platform-service")>(),
+  resolvePlatformResource: async (endpoint: string) => {
+    const key = endpoint === "notification" ? "notify" : endpoint
+    const services = ["notify", "resource", "discovery", "payment", "billing", "media", "insight", "commerce"]
+    const index = services.indexOf(key)
+    if (index < 0) return undefined
+    return { key, origin: "http://localhost:" + (5052 + index) }
+  },
+}))

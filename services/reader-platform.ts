@@ -1,4 +1,5 @@
 import "server-only"
+import { resolvePlatformOrigin } from "@/services/platform-service"
 import {
   clientCredentialsTokenRequest,
   requestToResourceInput,
@@ -6,18 +7,18 @@ import {
   isInsufficientScopeError,
 } from "better-auth/oauth2"
 import { grantSchema } from "@/schemas/reader"
-import { fetcher } from "@/utils/fetcher"
+import { requester } from "@gorth-com/structure/utils/requester"
 import * as environment from "@/utils/environment"
 import { rawReaderError as createServiceError } from "@/models/index"
 
 const registry = {
-  notification: environment.oauthNotifyAudience,
-  resource: environment.oauthResourceAudience,
-  discovery: environment.oauthDiscoveryAudience,
-  media: environment.oauthMediaAudience,
-  insight: environment.oauthInsightAudience,
-  insightPolicy: environment.oauthInsightAudience,
-}
+  notification: "notification",
+  resource: "resource",
+  discovery: "discovery",
+  media: "media",
+  insight: "insight",
+  insightPolicy: "insight",
+} as const
 const machineScopes = {
   notification: "reader:notification:publish",
   discovery: "reader:discovery:write",
@@ -49,10 +50,12 @@ export function rawTrustedReaderOrigin(raw: string) {
     throw createServiceError(503, "invalid_platform_origin")
   return url.origin
 }
-export async function rawReaderBackendToken(domain: keyof typeof machineScopes) {
-  const existing = grants.get(domain)
+export async function rawReaderBackendToken(domain: keyof typeof machineScopes, serviceOrigin?: string) {
+  const resource = rawTrustedReaderOrigin(domain === "reader" ? environment.appUrl : serviceOrigin ?? await resolvePlatformOrigin(registry[domain]) ?? "")
+  const key = domain + ":" + resource
+  const existing = grants.get(key)
   if (existing && existing.expires > Date.now() + 30000) return existing.token
-  if (inflight.has(domain)) return inflight.get(domain)!
+  if (inflight.has(key)) return inflight.get(key)!
   const request = (async () => {
     try {
       if (
@@ -74,11 +77,9 @@ export async function rawReaderBackendToken(domain: keyof typeof machineScopes) 
           method: "client_secret_basic",
         },
         scope: machineScopes[domain],
-        resource: rawTrustedReaderOrigin(
-          domain === "reader" ? environment.oauthAudience : registry[domain]
-        ),
+        resource,
       })
-      const result = await fetcher({
+      const result = await requester({
         url: endpoint,
         method: "POST",
         headers: input.headers,
@@ -88,7 +89,7 @@ export async function rawReaderBackendToken(domain: keyof typeof machineScopes) 
         timeout: 10000,
       })
       const grant = grantSchema.parse(result.data)
-      grants.set(domain, {
+      grants.set(key, {
         token: grant.access_token,
         expires: Date.now() + grant.expires_in * 1000,
       })
@@ -97,11 +98,11 @@ export async function rawReaderBackendToken(domain: keyof typeof machineScopes) 
       throw createServiceError(503, "backend_grant_unavailable")
     }
   })()
-  inflight.set(domain, request)
+  inflight.set(key, request)
   try {
     return await request
   } finally {
-    inflight.delete(domain)
+    inflight.delete(key)
   }
 }
 export async function rawReaderPlatformRequest<T>(
@@ -112,7 +113,7 @@ export async function rawReaderPlatformRequest<T>(
   userToken?: string
 ): Promise<T> {
   const pathDomain = domain === "insightPolicy" ? "insight" : domain
-  const origin = rawTrustedReaderOrigin(registry[domain])
+  const origin = rawTrustedReaderOrigin(await resolvePlatformOrigin(registry[domain]) ?? "")
   const target = new URL(origin)
   if (
     !path.startsWith("/" + pathDomain + "/") ||
@@ -127,9 +128,9 @@ export async function rawReaderPlatformRequest<T>(
   if (!token) {
     if (domain === "resource")
       throw createServiceError(403, "delegated_user_token_required")
-    token = await rawReaderBackendToken(domain)
+    token = await rawReaderBackendToken(domain, origin)
   }
-  const result = await fetcher<T>({
+  const result = await requester<T>({
     url: target,
     method,
     body,
@@ -141,9 +142,9 @@ export async function rawReaderPlatformRequest<T>(
     redirect: "error",
     cache: "no-store",
     timeout: 10000,
-    validateStatus: () => true,
+    acceptStatus: () => true,
   })
-  if (result.status === 401 && !userToken) grants.delete(domain)
+  if (result.status === 401 && !userToken) grants.delete(domain + ":" + origin)
   if (result.status < 200 || result.status >= 300)
     throw createServiceError(
       result.status >= 500 ? 503 : result.status,
@@ -166,7 +167,7 @@ export async function rawVerifyReaderBackend(request: Request, storage = false) 
         "/internal/storage/credential",
         rawTrustedReaderOrigin(environment.appUrl)
       ).href
-    : rawTrustedReaderOrigin(environment.oauthAudience)
+    : rawTrustedReaderOrigin(environment.appUrl)
   const input = requestToResourceInput(request)
   if (
     !input.authorizationHeader ||

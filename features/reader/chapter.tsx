@@ -4,15 +4,31 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useAuth } from "@/hooks/use-auth"
 import { Button } from "@gorth-com/primitive/custom/button"
+import { BookOpen } from "@gorth-com/primitive/cores/lucide"
+import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "@gorth-com/primitive/custom/tabs"
+import {
+  Popover,
+  PopoverContent,
+  PopoverHeader,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@gorth-com/primitive/default/popover"
 import { Input } from "@gorth-com/primitive/default/input"
 import { useReaderQuery } from "@/queries/reader"
 import type { ChapterData } from "@/utils/reader-types"
 import { ReaderState } from "@/components/reader/state"
+import { PageHeading } from "@/components/reader/page-heading"
 import { MangaPage } from "@/components/reader/manga-page"
 import { useReaderPreference } from "@/hooks/use-reader-preference"
 import { useReaderProgress } from "@/hooks/use-reader-progress"
 import { ReaderComments } from "@/features/reader/comments"
 import { readerReadingPercent } from "@/utils/reader-progress"
+import { isNovel } from "@/utils/reader-types"
 export type ReaderChapterProps = ChapterData
 export function ReaderChapter({ id }: { id: string }) {
   const auth = useAuth(),
@@ -159,22 +175,46 @@ function ChapterView({ data }: { data: ChapterData }) {
     window.addEventListener("keydown", key)
     return () => window.removeEventListener("keydown", key)
   }, [mode, pages.length, chapter.contentType])
+  const novel = isNovel(publication.type) && chapter.contentType !== "images"
+  const heading = `Chương ${chapter.number}: ${chapter.title}`
+  const publicationHref = "/info?story=" + publication.id
   return (
     <section className="min-w-0 space-y-6">
-      <div>
-        <Link
-          href={"/info?story=" + publication.id}
-          className="text-sm text-muted-foreground"
-        >
-          {publication.title}
-        </Link>
-        <h1 className="text-2xl font-bold">
-          Chương {chapter.number}: {chapter.title}
-        </h1>
-        <p className="text-sm text-muted-foreground">
-          {data.edition?.title} · {chapter.languageCode} · {chapter.sourceNote}
-        </p>
-      </div>
+      {novel ? (
+        <PageHeading
+          title={heading}
+          description={[
+            publication.title,
+            data.edition.title,
+            chapter.wordCount > 0 && `${chapter.wordCount} từ`,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+          action={
+            <Button
+              variant="outline"
+              nativeButton={false}
+              render={<Link href={publicationHref} />}
+            >
+              <BookOpen />
+              Thông tin truyện
+            </Button>
+          }
+        />
+      ) : (
+        <div>
+          <Link
+            href={publicationHref}
+            className="text-sm text-muted-foreground"
+          >
+            {publication.title}
+          </Link>
+          <h1 className="text-2xl font-bold">{heading}</h1>
+          <p className="text-sm text-muted-foreground">
+            {data.edition.title} · {chapter.languageCode} · {chapter.sourceNote}
+          </p>
+        </div>
+      )}
       <div className="sticky top-16 z-20 flex flex-wrap items-center gap-2 rounded-lg border bg-background/95 p-3 backdrop-blur">
         {previous && <Link href={"/chapter/" + previous.id}>Chương trước</Link>}
         {next && <Link href={"/chapter/" + next.id}>Chương sau</Link>}
@@ -249,61 +289,69 @@ function ChapterView({ data }: { data: ChapterData }) {
             </span>
           </>
         ) : (
-          <>
-            <select
-              aria-label="Cỡ chữ"
-              value={preference.values.fontSize}
-              onChange={(e) =>
-                preference.change({ fontSize: Number(e.target.value) })
-              }
-              className="h-9 rounded-md border bg-background px-2"
-            >
-              {[16, 18, 20, 22, 24, 28, 32].map((v) => (
-                <option key={v} value={v}>
-                  {v}px
-                </option>
-              ))}
-            </select>
-            <select
-              aria-label="Giãn dòng"
-              value={preference.values.lineHeight}
-              onChange={(e) =>
-                preference.change({ lineHeight: Number(e.target.value) })
-              }
-              className="h-9 rounded-md border bg-background px-2"
-            >
-              {[1.5, 1.7, 1.9, 2.2, 2.5].map((v) => (
-                <option key={v}>{v}</option>
-              ))}
-            </select>
-            <select
-              aria-label="Phông chữ"
-              value={preference.values.font}
-              onChange={(e) =>
-                preference.change({
-                  font: e.target.value as "serif" | "sans-serif",
-                })
-              }
-              className="h-9 rounded-md border bg-background px-2"
-            >
-              <option>serif</option>
-              <option>sans-serif</option>
-            </select>
-            <select
-              aria-label="Độ rộng trang đọc"
-              value={preference.values.width}
-              onChange={(e) =>
-                preference.change({
-                  width: e.target.value as "38rem" | "48rem" | "64rem",
-                })
-              }
-              className="h-9 rounded-md border bg-background px-2"
-            >
-              <option value="38rem">Hẹp</option>
-              <option value="48rem">Vừa</option>
-              <option value="64rem">Rộng</option>
-            </select>
-          </>
+          <Popover>
+            <PopoverTrigger render={<Button variant="outline" />}>
+              Cài đặt văn bản
+            </PopoverTrigger>
+            <PopoverContent align="start" className="grid w-64 gap-3">
+              <PopoverHeader>
+                <PopoverTitle>Cài đặt văn bản</PopoverTitle>
+              </PopoverHeader>
+              <select
+                aria-label="Cỡ chữ"
+                value={preference.values.fontSize}
+                onChange={(e) =>
+                  preference.change({ fontSize: Number(e.target.value) })
+                }
+                className="h-9 rounded-md border bg-background px-2"
+              >
+                {[16, 18, 20, 22, 24, 28, 32].map((v) => (
+                  <option key={v} value={v}>
+                    {v}px
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="Giãn dòng"
+                value={preference.values.lineHeight}
+                onChange={(e) =>
+                  preference.change({ lineHeight: Number(e.target.value) })
+                }
+                className="h-9 rounded-md border bg-background px-2"
+              >
+                {[1.5, 1.7, 1.9, 2.2, 2.5].map((v) => (
+                  <option key={v}>{v}</option>
+                ))}
+              </select>
+              <select
+                aria-label="Phông chữ"
+                value={preference.values.font}
+                onChange={(e) =>
+                  preference.change({
+                    font: e.target.value as "serif" | "sans-serif",
+                  })
+                }
+                className="h-9 rounded-md border bg-background px-2"
+              >
+                <option>serif</option>
+                <option>sans-serif</option>
+              </select>
+              <select
+                aria-label="Độ rộng trang đọc"
+                value={preference.values.width}
+                onChange={(e) =>
+                  preference.change({
+                    width: e.target.value as "38rem" | "48rem" | "64rem",
+                  })
+                }
+                className="h-9 rounded-md border bg-background px-2"
+              >
+                <option value="38rem">Hẹp</option>
+                <option value="48rem">Vừa</option>
+                <option value="64rem">Rộng</option>
+              </select>
+            </PopoverContent>
+          </Popover>
         )}
         <Button
           disabled={preference.busy}
@@ -333,7 +381,7 @@ function ChapterView({ data }: { data: ChapterData }) {
       {chapter.contentType !== "images" && (
         <article
           ref={article}
-          className="mx-auto space-y-6 break-words rounded-lg bg-card p-6 text-card-foreground"
+          className="mx-auto flex flex-col gap-6 break-words rounded-lg bg-card px-6 py-10 text-card-foreground"
           style={{
             maxWidth: preference.values.width,
             fontSize: preference.values.fontSize,
@@ -390,7 +438,47 @@ function ChapterView({ data }: { data: ChapterData }) {
           </Button>
         )}
       </div>
-      <ReaderComments resource={chapter.id} resourceType="chapter" />
+      {novel ? (
+        <ReaderComments resource={chapter.id} resourceType="chapter" />
+      ) : (
+        <Tabs defaultValue="comments">
+          <TabsList>
+            <TabsTrigger value="comments">Bình luận</TabsTrigger>
+            <TabsTrigger value="info">Thông tin chương</TabsTrigger>
+          </TabsList>
+          <TabsContent value="comments">
+            <ReaderComments resource={chapter.id} resourceType="chapter" />
+          </TabsContent>
+          <TabsContent value="info">
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+              <dt>Truyện</dt>
+              <dd>
+                <Link href={`/info?story=${publication.id}`}>
+                  {publication.title}
+                </Link>
+              </dd>
+              <dt>Chương</dt>
+              <dd>
+                {chapter.number} · {chapter.title}
+              </dd>
+              {data.edition && (
+                <>
+                  <dt>Phiên bản</dt>
+                  <dd>{data.edition.title}</dd>
+                </>
+              )}
+              <dt>Ngôn ngữ</dt>
+              <dd>{chapter.languageCode}</dd>
+              {chapter.sourceNote && (
+                <>
+                  <dt>Nguồn</dt>
+                  <dd>{chapter.sourceNote}</dd>
+                </>
+              )}
+            </dl>
+          </TabsContent>
+        </Tabs>
+      )}
     </section>
   )
 }

@@ -1,16 +1,16 @@
 import "server-only"
-import { sql, eq } from "drizzle-orm"
-import { rawReaderRows, type ReaderTransaction } from "@/models/index"
+import { and, asc, eq, isNull, lt, or, sql } from "drizzle-orm"
+import { type ReaderTransaction } from "@/models/index"
 import { getDatabase } from "@/database"
 import { userTable } from "@/database/schema"
 import { authUserSchema } from "@/schemas/user"
-import { formatLocalUser } from "@/utils/formatter"
+import { formatLocalUser } from "@gorth-com/structure/utils/formatter"
 
 export async function hasUserByIdWithReaderAccess(id: string, tx: ReaderTransaction) {
-  const [user] = await rawReaderRows(
-    sql`SELECT id FROM "user" WHERE id=${id}::uuid AND status='active' AND sso_status='active' AND deleted_at IS NULL AND (banned_at IS NULL OR ban_expires<clock_timestamp())`,
-    tx
-  )
+  const [user] = await tx.select({ id: userTable.id }).from(userTable).where(and(
+    eq(userTable.id, id), eq(userTable.status, "active"), eq(userTable.ssoStatus, "active"),
+    isNull(userTable.deletedAt), or(isNull(userTable.bannedAt), lt(userTable.banExpires, sql`clock_timestamp()`)),
+  ))
   return Boolean(user)
 }
 
@@ -61,7 +61,9 @@ export async function rawSyncUser(rawInput: unknown) {
 }
 
 export async function rawListReaderCollaborators(q: string, page = 1) {
-  return rawReaderRows(
-    sql`SELECT id,name,image,username FROM "user" WHERE status='active' AND sso_status='active' AND deleted_at IS NULL AND strpos(lower(name),lower(${q}))>0 ORDER BY name,id LIMIT 40 OFFSET ${(page - 1) * 40}`
-  )
+  return getDatabase().select({ id: userTable.id, name: userTable.name,
+    image: userTable.image, username: userTable.username,
+  }).from(userTable).where(and(eq(userTable.status, "active"), eq(userTable.ssoStatus, "active"),
+    isNull(userTable.deletedAt), sql`strpos(lower(${userTable.name}), lower(${q})) > 0`,
+  )).orderBy(asc(userTable.name), asc(userTable.id)).limit(40).offset((page - 1) * 40)
 }

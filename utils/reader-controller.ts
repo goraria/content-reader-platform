@@ -1,10 +1,9 @@
 import "server-only"
-import type { Context } from "hono"
-import type { ApiEnv } from "@/utils/interface"
+import type { Event } from "@/modules/utils/interface"
 import { rawGetUserByExternalId } from "@/models/user"
 import { rawReaderError, type ReaderActor } from "@/models/index"
 export async function readerActor(
-  c: Context<ApiEnv>,
+  c: Event,
   optional = false
 ): Promise<ReaderActor | null> {
   const auth = c.get("auth")
@@ -21,7 +20,7 @@ export async function readerActor(
     isAdmin: ["admin", "master"].includes(user.role),
   }
 }
-export async function readerJson(c: Context<ApiEnv>) {
+export async function readerJson(c: Event) {
   if (!/^application\/json(?:\s*;|$)/i.test(c.req.header("content-type") ?? ""))
     rawReaderError(415, "json_required")
   try {

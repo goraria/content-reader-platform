@@ -1,12 +1,11 @@
-import type { Context } from "hono"
 import { z } from "@gorth-com/structure/cores/zod"
-import type { ApiEnv } from "@/utils/interface"
+import type { Event } from "@/modules/utils/interface"
 import { readerActor, readerJson } from "@/utils/reader-controller"
 import * as schema from "@/schemas/reader"
 import { rawReaderError } from "@/models/index"
 import { rawReaderAccess as readerAccessServices } from "@/services/reader-access"
 import { rawGetReaderContributor as getReaderContributorServices } from "@/models/contributor"
-export async function actGetReaderContributor(c: Context<ApiEnv>) {
+export async function actGetReaderContributor(c: Event) {
   return c.json(
     {
       data: await getReaderContributorServices(
@@ -39,11 +38,11 @@ import { rawReaderPlatformRequest } from "@/services/reader-platform"
 import { rawAssertReaderWriteAllowed } from "@/services/reader-policy"
 import { rawReadAppCredentials } from "@/models/session"
 import { rawListReaderGroups as listReaderGroupsServices } from "@/models/reader-group-member"
-export async function actListReaderGroups(c: Context<ApiEnv>) {
+export async function actListReaderGroups(c: Event) {
   return c.json(await listReaderGroupsServices((await readerActor(c))!), 200)
 }
 import { rawSearchReaderContent as searchReaderContentServices } from "@/services/reader-search"
-export async function actSearchReaderContent(c: Context<ApiEnv>) {
+export async function actSearchReaderContent(c: Event) {
   const q = schema.readerPageQuery.parse(c.req.query())
   if (q.q.length < 2) rawReaderError(400, "search_query_too_short")
   return c.json(
@@ -57,10 +56,10 @@ import {
   rawListReaderGroupMembers as listReaderGroupMembersServices,
   rawManageReaderGroupMember as manageReaderGroupMemberServices,
 } from "@/models/reader-group-member"
-export async function actDispatchReaderEvents(c: Context<ApiEnv>) {
+export async function actDispatchReaderEvents(c: Event) {
   return c.json(await dispatchReaderEventsServices(), 200)
 }
-export async function actCreateReaderGroup(c: Context<ApiEnv>) {
+export async function actCreateReaderGroup(c: Event) {
   return c.json(
     {
       data: await createReaderGroupServices(
@@ -71,7 +70,7 @@ export async function actCreateReaderGroup(c: Context<ApiEnv>) {
     201
   )
 }
-export async function actListReaderGroupMembers(c: Context<ApiEnv>) {
+export async function actListReaderGroupMembers(c: Event) {
   return c.json(
     await listReaderGroupMembersServices(
       (await readerActor(c))!,
@@ -81,7 +80,7 @@ export async function actListReaderGroupMembers(c: Context<ApiEnv>) {
     200
   )
 }
-export async function actManageReaderGroupMember(c: Context<ApiEnv>) {
+export async function actManageReaderGroupMember(c: Event) {
   return c.json(
     {
       data: await manageReaderGroupMemberServices(
@@ -93,34 +92,34 @@ export async function actManageReaderGroupMember(c: Context<ApiEnv>) {
     200
   )
 }
-const id = (c: Context<ApiEnv>) => schema.readerId.parse(c.req.param("id"))
-export async function actListReaderVolumes(c: Context<ApiEnv>) {
+const id = (c: Event) => schema.readerId.parse(c.req.param("id"))
+export async function actListReaderVolumes(c: Event) {
   return c.json(
     await listReaderVolumesServices((await readerActor(c))!, id(c), page(c)),
     200
   )
 }
-export async function actListReaderEditors(c: Context<ApiEnv>) {
+export async function actListReaderEditors(c: Event) {
   return c.json(
     await listReaderEditorsServices((await readerActor(c))!, id(c), page(c)),
     200
   )
 }
-const page = (c: Context<ApiEnv>) =>
+const page = (c: Event) =>
   schema.readerPageQuery.parse(c.req.query()).page
-export async function actListReaderCatalog(c: Context<ApiEnv>) {
+export async function actListReaderCatalog(c: Event) {
   return c.json(
     await listReaderCatalogServices(await readerActor(c, true), c.req.query()),
     200
   )
 }
-export async function actGetReaderStory(c: Context<ApiEnv>) {
+export async function actGetReaderStory(c: Event) {
   return c.json(
     { data: await getReaderStoryServices(await readerActor(c, true), id(c)) },
     200
   )
 }
-export async function actListReaderChapters(c: Context<ApiEnv>) {
+export async function actListReaderChapters(c: Event) {
   return c.json(
     await listReaderChaptersServices(
       await readerActor(c, true),
@@ -130,13 +129,13 @@ export async function actListReaderChapters(c: Context<ApiEnv>) {
     200
   )
 }
-export async function actGetReaderChapter(c: Context<ApiEnv>) {
+export async function actGetReaderChapter(c: Event) {
   return c.json(
     { data: await getReaderChapterServices(await readerActor(c, true), id(c)) },
     200
   )
 }
-export async function actListReaderTaxonomy(c: Context<ApiEnv>) {
+export async function actListReaderTaxonomy(c: Event) {
   const q = schema.readerPageQuery.parse(c.req.query())
   return c.json(
     await listReaderTaxonomyServices(
@@ -147,7 +146,7 @@ export async function actListReaderTaxonomy(c: Context<ApiEnv>) {
     200
   )
 }
-export async function actReaderReferences(c: Context<ApiEnv>) {
+export async function actReaderReferences(c: Event) {
   return c.json(
     await readerReferencesServices(
       await readerActor(c, true),
@@ -158,18 +157,18 @@ export async function actReaderReferences(c: Context<ApiEnv>) {
     200
   )
 }
-export async function actReaderAccess(c: Context<ApiEnv>) {
+export async function actReaderAccess(c: Event) {
   const v = schema.accessInput.parse(await readerJson(c)),
     actor = (await readerActor(c))!
   return c.json(await readerAccessServices(actor, v), 200)
 }
-export async function actListReaderStudio(c: Context<ApiEnv>) {
+export async function actListReaderStudio(c: Event) {
   return c.json(
     await listReaderStudioServices((await readerActor(c))!, page(c)),
     200
   )
 }
-export async function actPreviewReaderStory(c: Context<ApiEnv>) {
+export async function actPreviewReaderStory(c: Event) {
   return c.json(
     {
       data: await getReaderStoryServices((await readerActor(c))!, id(c), true),
@@ -177,7 +176,7 @@ export async function actPreviewReaderStory(c: Context<ApiEnv>) {
     200
   )
 }
-export async function actPreviewReaderChapter(c: Context<ApiEnv>) {
+export async function actPreviewReaderChapter(c: Event) {
   return c.json(
     {
       data: await getReaderChapterServices(
@@ -189,7 +188,7 @@ export async function actPreviewReaderChapter(c: Context<ApiEnv>) {
     200
   )
 }
-export async function actListReaderStudioChapters(c: Context<ApiEnv>) {
+export async function actListReaderStudioChapters(c: Event) {
   return c.json(
     await listReaderChaptersServices(
       (await readerActor(c))!,
@@ -200,7 +199,7 @@ export async function actListReaderStudioChapters(c: Context<ApiEnv>) {
     200
   )
 }
-export async function actCreateReaderStory(c: Context<ApiEnv>) {
+export async function actCreateReaderStory(c: Event) {
   return c.json(
     {
       data: await createReaderStoryServices(
@@ -211,7 +210,7 @@ export async function actCreateReaderStory(c: Context<ApiEnv>) {
     201
   )
 }
-export async function actUpdateReaderStory(c: Context<ApiEnv>) {
+export async function actUpdateReaderStory(c: Event) {
   return c.json(
     {
       data: await updateReaderStoryServices(
@@ -223,7 +222,7 @@ export async function actUpdateReaderStory(c: Context<ApiEnv>) {
     200
   )
 }
-export async function actPublishReaderStory(c: Context<ApiEnv>) {
+export async function actPublishReaderStory(c: Event) {
   return c.json(
     {
       data: await publishReaderStoryServices(
@@ -235,7 +234,7 @@ export async function actPublishReaderStory(c: Context<ApiEnv>) {
     200
   )
 }
-export async function actCreateReaderEdition(c: Context<ApiEnv>) {
+export async function actCreateReaderEdition(c: Event) {
   return c.json(
     {
       data: await createReaderEditionServices(
@@ -247,7 +246,7 @@ export async function actCreateReaderEdition(c: Context<ApiEnv>) {
     201
   )
 }
-export async function actCreateReaderVolume(c: Context<ApiEnv>) {
+export async function actCreateReaderVolume(c: Event) {
   return c.json(
     {
       data: await createReaderVolumeServices(
@@ -259,7 +258,7 @@ export async function actCreateReaderVolume(c: Context<ApiEnv>) {
     201
   )
 }
-export async function actUpdateReaderEdition(c: Context<ApiEnv>) {
+export async function actUpdateReaderEdition(c: Event) {
   return c.json(
     {
       data: await updateReaderEditionServices(
@@ -271,7 +270,7 @@ export async function actUpdateReaderEdition(c: Context<ApiEnv>) {
     200
   )
 }
-export async function actUpdateReaderVolume(c: Context<ApiEnv>) {
+export async function actUpdateReaderVolume(c: Event) {
   return c.json(
     {
       data: await updateReaderVolumeServices(
@@ -283,7 +282,7 @@ export async function actUpdateReaderVolume(c: Context<ApiEnv>) {
     200
   )
 }
-export async function actCreateReaderChapter(c: Context<ApiEnv>) {
+export async function actCreateReaderChapter(c: Event) {
   return c.json(
     {
       data: await createReaderChapterServices(
@@ -295,7 +294,7 @@ export async function actCreateReaderChapter(c: Context<ApiEnv>) {
     201
   )
 }
-export async function actUpdateReaderChapter(c: Context<ApiEnv>) {
+export async function actUpdateReaderChapter(c: Event) {
   return c.json(
     {
       data: await updateReaderChapterServices(
@@ -307,7 +306,7 @@ export async function actUpdateReaderChapter(c: Context<ApiEnv>) {
     200
   )
 }
-export async function actTransitionReaderChapter(c: Context<ApiEnv>) {
+export async function actTransitionReaderChapter(c: Event) {
   return c.json(
     {
       data: await transitionReaderChapterServices(
@@ -319,13 +318,13 @@ export async function actTransitionReaderChapter(c: Context<ApiEnv>) {
     200
   )
 }
-export async function actListReaderRevisions(c: Context<ApiEnv>) {
+export async function actListReaderRevisions(c: Event) {
   return c.json(
     await listReaderRevisionsServices((await readerActor(c))!, id(c), page(c)),
     200
   )
 }
-export async function actManageReaderEditor(c: Context<ApiEnv>) {
+export async function actManageReaderEditor(c: Event) {
   return c.json(
     {
       data: await manageReaderEditorServices(
@@ -337,7 +336,7 @@ export async function actManageReaderEditor(c: Context<ApiEnv>) {
     200
   )
 }
-export async function actCreateReaderReference(c: Context<ApiEnv>) {
+export async function actCreateReaderReference(c: Event) {
   return c.json(
     {
       data: await createReaderReferenceServices(
@@ -349,13 +348,13 @@ export async function actCreateReaderReference(c: Context<ApiEnv>) {
     201
   )
 }
-export async function actGetReaderProgress(c: Context<ApiEnv>) {
+export async function actGetReaderProgress(c: Event) {
   return c.json(
     { data: await getReaderProgressServices((await readerActor(c))!, id(c)) },
     200
   )
 }
-export async function actSaveReaderProgress(c: Context<ApiEnv>) {
+export async function actSaveReaderProgress(c: Event) {
   return c.json(
     {
       data: await saveReaderProgressServices(
@@ -366,17 +365,19 @@ export async function actSaveReaderProgress(c: Context<ApiEnv>) {
     200
   )
 }
-export async function actListReaderLibrary(c: Context<ApiEnv>) {
+export async function actListReaderLibrary(c: Event) {
+  const query = schema.readerLibraryQuery.parse(c.req.query())
   return c.json(
     await listReaderLibraryServices(
       (await readerActor(c))!,
       c.req.query("history") === "true",
-      page(c)
+      query.page,
+      query.category
     ),
     200
   )
 }
-export async function actRemoveReaderLibrary(c: Context<ApiEnv>) {
+export async function actRemoveReaderLibrary(c: Event) {
   return c.json(
     {
       data: await removeReaderLibraryServices(
@@ -388,7 +389,7 @@ export async function actRemoveReaderLibrary(c: Context<ApiEnv>) {
     200
   )
 }
-export async function actClearReaderLibrary(c: Context<ApiEnv>) {
+export async function actClearReaderLibrary(c: Event) {
   return c.json(
     {
       data: await clearReaderLibraryServices(
@@ -399,7 +400,7 @@ export async function actClearReaderLibrary(c: Context<ApiEnv>) {
     200
   )
 }
-export async function actImportReaderGuest(c: Context<ApiEnv>) {
+export async function actImportReaderGuest(c: Event) {
   return c.json(
     {
       data: await importReaderGuestServices(
@@ -410,13 +411,13 @@ export async function actImportReaderGuest(c: Context<ApiEnv>) {
     200
   )
 }
-export async function actGetReaderPreference(c: Context<ApiEnv>) {
+export async function actGetReaderPreference(c: Event) {
   return c.json(
     { data: await getReaderPreferenceServices((await readerActor(c))!) },
     200
   )
 }
-export async function actSaveReaderPreference(c: Context<ApiEnv>) {
+export async function actSaveReaderPreference(c: Event) {
   return c.json(
     {
       data: await saveReaderPreferenceServices(
@@ -427,14 +428,14 @@ export async function actSaveReaderPreference(c: Context<ApiEnv>) {
     200
   )
 }
-async function delegatedToken(c: Context<ApiEnv>) {
+async function delegatedToken(c: Event) {
   const header = c.req.header("authorization")
   if (header?.startsWith("Bearer ")) return header.slice(7)
   const credentials = await rawReadAppCredentials(c.req.raw.headers, true)
   if (!credentials) rawReaderError(401, "unauthorized")
   return credentials.credentials.accessToken
 }
-export async function actCreateReaderUpload(c: Context<ApiEnv>) {
+export async function actCreateReaderUpload(c: Event) {
   await rawAssertReaderWriteAllowed((await readerActor(c))!)
   return c.json(
     {
@@ -446,7 +447,7 @@ export async function actCreateReaderUpload(c: Context<ApiEnv>) {
     201
   )
 }
-export async function actCompleteReaderUpload(c: Context<ApiEnv>) {
+export async function actCompleteReaderUpload(c: Event) {
   return c.json(
     {
       data: await completeReaderUploadServices(
@@ -458,23 +459,23 @@ export async function actCompleteReaderUpload(c: Context<ApiEnv>) {
     200
   )
 }
-export async function actReaderPageUrl(c: Context<ApiEnv>) {
+export async function actReaderPageUrl(c: Event) {
   const link = await readerPageUrlServices(await readerActor(c, true), id(c))
   return c.redirect(link.url, 302)
 }
-export async function actPreviewReaderPageUrl(c: Context<ApiEnv>) {
+export async function actPreviewReaderPageUrl(c: Event) {
   const link = await readerPageUrlServices(await readerActor(c), id(c), true)
   return c.redirect(link.url, 302)
 }
-export async function actReaderCoverUrl(c: Context<ApiEnv>) {
+export async function actReaderCoverUrl(c: Event) {
   const link = await readerCoverUrlServices(await readerActor(c, true), id(c))
   return c.redirect(link.url, 302)
 }
-export async function actReaderStorageCredential(c: Context<ApiEnv>) {
+export async function actReaderStorageCredential(c: Event) {
   const v = schema.readerStorageInput.parse(await readerJson(c))
   return c.json(readerStorageCredentialServices(v.bucketName), 200)
 }
-export async function actReportReaderContent(c: Context<ApiEnv>) {
+export async function actReportReaderContent(c: Event) {
   const v = schema.reportInput.parse(await readerJson(c)),
     actor = (await readerActor(c))!
   if (v.resourceType === "chapter")
@@ -496,7 +497,7 @@ export async function actReportReaderContent(c: Context<ApiEnv>) {
     201
   )
 }
-export async function actListReaderCollaborators(c: Context<ApiEnv>) {
+export async function actListReaderCollaborators(c: Event) {
   const q = schema.readerPageQuery.parse(c.req.query())
   return c.json(
     {

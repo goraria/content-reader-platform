@@ -1,19 +1,31 @@
 "use client"
 import Link from "next/link"
-import { Button } from "@gorth-com/primitive/custom/button"
-import { Input } from "@gorth-com/primitive/default/input"
+import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "@gorth-com/primitive/custom/tabs"
+import { Badge } from "@gorth-com/primitive/custom/badge"
+import { CatalogFilterForm } from "@/components/form/catalog-filter"
 import { PageHeading } from "@/components/reader/page-heading"
-import { PublicationGrid } from "@/components/reader/publication-card"
+import {
+  PublicationCard,
+  PublicationGrid,
+} from "@/components/reader/publication-card"
 import { ReaderState } from "@/components/reader/state"
 import { useReaderQuery, type ReaderSource } from "@/queries/reader"
 import { readerPageHref } from "@/utils/reader-navigation"
 import {
-  publicationKinds,
-  publicationStatuses,
-  contentRatings,
   type ReaderSearchParams,
   type ReaderCatalogData,
 } from "@/utils/reader-types"
+
+interface TaxonomyItem {
+  id: string
+  name: string
+}
+
 export function ReaderCatalog({
   title = "Khám phá",
   description = "",
@@ -30,101 +42,33 @@ export function ReaderCatalog({
   advanced?: boolean
 }) {
   const query = useReaderQuery<ReaderCatalogData>("/reader/catalog", params)
+  const people = useReaderQuery<{ data: TaxonomyItem[] }>(
+    "/reader/taxonomy/person",
+    {},
+    advanced
+  )
+  const tagOptions = useReaderQuery<{ data: TaxonomyItem[] }>(
+    "/reader/taxonomy/tag",
+    {},
+    advanced
+  )
+  const genres = useReaderQuery<{ data: TaxonomyItem[] }>(
+    "/reader/taxonomy/genre",
+    {},
+    advanced
+  )
+  const options = [
+    ...new Set(
+      [...(genres.data?.data ?? []), ...(tagOptions.data?.data ?? [])].map(
+        (item) => item.name
+      )
+    ),
+  ]
   return (
     <section className="space-y-6">
       <PageHeading title={title} description={description} />
-      <form action={path} className="flex flex-wrap gap-3">
-        <Input
-          aria-label="Tìm truyện"
-          name="q"
-          defaultValue={String(params.q ?? "")}
-          placeholder="Tên truyện, mô tả…"
-          className="min-w-48 flex-1"
-        />
-        {params.collection && (
-          <input
-            type="hidden"
-            name="collection"
-            value={String(params.collection)}
-          />
-        )}
-        <select
-          aria-label="Sắp xếp"
-          name="sort"
-          defaultValue={String(params.sort ?? "updated")}
-          className="h-9 rounded-md border bg-background px-3"
-        >
-          {[
-            ["updated", "Mới cập nhật"],
-            ["created", "Mới thêm"],
-            ["latest", "Chương mới"],
-            ["title", "Tên truyện"],
-          ].map(([v, n]) => (
-            <option key={v} value={v}>
-              {n}
-            </option>
-          ))}
-        </select>
-        {advanced && (
-          <>
-            <select
-              aria-label="Loại truyện"
-              name="type"
-              defaultValue={String(params.type ?? "")}
-              className="h-9 rounded-md border bg-background px-3"
-            >
-              <option value="">Mọi loại</option>
-              {publicationKinds.map((v) => (
-                <option key={v}>{v}</option>
-              ))}
-            </select>
-            <select
-              aria-label="Trạng thái"
-              name="status"
-              defaultValue={String(params.status ?? "")}
-              className="h-9 rounded-md border bg-background px-3"
-            >
-              <option value="">Mọi trạng thái</option>
-              {publicationStatuses.map((v) => (
-                <option key={v}>{v}</option>
-              ))}
-            </select>
-            <select
-              aria-label="Nhãn độ tuổi"
-              name="rating"
-              defaultValue={String(params.rating ?? "")}
-              className="h-9 rounded-md border bg-background px-3"
-            >
-              <option value="">Mọi nhãn được phép</option>
-              {contentRatings.map((v) => (
-                <option key={v}>{v}</option>
-              ))}
-            </select>
-            <Input
-              name="language"
-              aria-label="Ngôn ngữ"
-              placeholder="Ngôn ngữ (vi, en…)"
-              defaultValue={String(params.language ?? "")}
-            />
-            <Input
-              name="tags"
-              aria-label="Thể loại và chủ đề"
-              placeholder="Thể loại/chủ đề, cách bằng dấu phẩy"
-              defaultValue={String(params.tags ?? "")}
-            />
-            <Input
-              name="exclude"
-              aria-label="Loại trừ chủ đề"
-              placeholder="Loại trừ chủ đề"
-              defaultValue={String(params.exclude ?? "")}
-            />
-          </>
-        )}
-        <Button type="submit">Tìm kiếm</Button>
-        <Link href={path} className="inline-flex h-9 items-center text-sm">
-          Đặt lại
-        </Link>
-      </form>
+      <CatalogFilterForm key={JSON.stringify(params)} params={params} path={path}
+        advanced={advanced} people={people.data?.data ?? []} tags={options} />
       <ReaderState
         loading={query.isLoading}
         error={query.isError}
@@ -136,7 +80,25 @@ export function ReaderCatalog({
             {query.data.total} truyện trong catalog, trước khi áp quyết định
             kiểm duyệt mới nhất.
           </p>
-          <PublicationGrid items={query.data.items} source={source} />
+          <Tabs defaultValue="grid">
+            <TabsList aria-label="Kiểu xem">
+              <TabsTrigger value="grid">Lưới</TabsTrigger>
+              <TabsTrigger value="list">Danh sách</TabsTrigger>
+            </TabsList>
+            <TabsContent value="grid">
+              <PublicationGrid items={query.data.items} source={source} />
+            </TabsContent>
+            <TabsContent value="list" className="flex flex-col gap-3">
+              {query.data.items.map((item) => (
+                <PublicationCard
+                  key={item.id}
+                  item={item}
+                  source={source}
+                  horizontal
+                />
+              ))}
+            </TabsContent>
+          </Tabs>
           {!query.data.items.length && <p>Chưa có truyện phù hợp.</p>}
           <nav className="flex items-center justify-center gap-4">
             {query.data.page > 1 && (
@@ -180,14 +142,14 @@ export function ReaderTags() {
       ].map(([title, data]) => (
         <div key={String(title)} className="space-y-3">
           <h2 className="text-xl font-semibold">{String(title)}</h2>
-          <div className="flex flex-wrap gap-2">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {(data as { id: string; name: string }[] | undefined)?.map((t) => (
               <Link
-                className="rounded-md border px-3 py-2"
+                className="flex items-center rounded-lg border bg-card p-3 hover:bg-muted"
                 key={t.id}
                 href={"/advanced-search?tags=" + encodeURIComponent(t.name)}
               >
-                {t.name}
+                <Badge variant="outline">{t.name}</Badge>
               </Link>
             ))}
           </div>

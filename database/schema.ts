@@ -1,11 +1,11 @@
+export { externalOriginTable } from "./external-origin"
 import { userTable } from "@/database/auth"
 export {
+  userRole,
   userStatus,
   userTable,
   accountTable,
   rateLimitTable,
-  legacySessionTable,
-  legacyVerificationTable,
   sessionTable,
   verificationTable,
   revocationTable,
@@ -1191,3 +1191,4 @@ export const readerOutboxTable = pgTable(
     index("reader_outbox_ready_idx").on(t.status, t.availableAt),
   ]
 )
+export { platformServiceTable } from "./platform-service";

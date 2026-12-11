@@ -1,7 +1,7 @@
 import { it, expect, afterAll } from "vitest"
 import { sql } from "drizzle-orm"
 import { getDatabase } from "@/database"
-import { rawReaderRows } from "@/models/index"
+import { fixtureReaderRows as rawReaderRows } from "./sql-fixture"
 const id = (kind: number, n: number) =>
   `5eedde10-0000-4000-8000-${String(kind * 1000 + n).padStart(12, "0")}`
 it.each([

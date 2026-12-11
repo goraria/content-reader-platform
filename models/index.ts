@@ -1,5 +1,7 @@
 import "server-only"
-import { sql, type SQL } from "drizzle-orm"
+import { and, eq, exists, getColumns, inArray, isNotNull, or, sql } from "drizzle-orm"
+import type { PgTable, AnyPgColumn } from "drizzle-orm/pg-core"
+import { readerEditorsTable as editors, readerGroupMembersTable as members, readerOutboxTable } from "@/database/schema"
 import { getDatabase, type Database } from "@/database"
 import { formatReaderValue } from "@/utils/reader-formatter"
 import { rawRequireStoryById } from "@/models/story"
@@ -32,19 +34,20 @@ export type ReaderTransaction = Parameters<
 export async function rawReaderRows<
   T extends Record<string, unknown> = Record<string, unknown>,
 >(
-  query: SQL,
-  db: Pick<Database, "execute"> | ReaderTransaction = getDatabase()
+  query: PromiseLike<unknown[]>,
 ): Promise<T[]> {
-  return formatReaderValue(Array.from(await db.execute(query))) as T[]
+  return formatReaderValue(await query) as T[]
+}
+
+export function rawReaderColumns(table: PgTable): Record<string, AnyPgColumn> {
+  return Object.fromEntries(Object.values(getColumns(table)).map(column => [column.name, column]))
 }
 
 export async function rawLockReaderActor(
   actor: ReaderActor,
   tx: ReaderTransaction
 ) {
-  await tx.execute(
-    sql`SELECT pg_advisory_xact_lock(hashtextextended(${actor.id},0))`
-  )
+  await tx.select({ lock: sql`pg_advisory_xact_lock(hashtextextended(${actor.id},0))` }).from(sql`(values (1)) as lock_scope(value)`)
   if (!(await hasUserByIdWithReaderAccess(actor.id, tx)))
     rawReaderError(403, "account_restricted")
 }
@@ -54,15 +57,20 @@ export async function rawCheckReaderEditor(
   storyId: string,
   language = "*",
   review = false,
-  tx: Pick<Database, "execute"> | ReaderTransaction = getDatabase(),
+  tx: Database | ReaderTransaction = getDatabase(),
   editionGroupId?: string | null
 ) {
   const s = await rawRequireStoryById(storyId, tx)
   if (actor.isAdmin || s.owner_user_id === actor.id) return s
-  const [permission] = await rawReaderRows(
-    sql`SELECT 1 FROM reader_editor r WHERE r.story_id=${storyId}::uuid AND ${language === "*" ? sql`true` : sql`r.language_code IN ('*',${language})`} AND ${review ? sql`r.role='reviewer'` : sql`r.role IN ('editor','reviewer')`} AND ${editionGroupId === undefined ? sql`true` : editionGroupId === null ? sql`r.user_id IS NOT NULL` : sql`(r.user_id IS NOT NULL OR r.group_id=${editionGroupId}::uuid)`} AND (r.user_id=${actor.id}::uuid OR EXISTS(SELECT 1 FROM reader_group_member m WHERE m.group_id=r.group_id AND m.user_id=${actor.id}::uuid AND ${review ? sql`m.role IN ('owner','manager','reviewer')` : sql`true`}))`,
-    tx
-  )
+  const [permission] = await tx.select({ id: editors.id }).from(editors).where(and(
+    eq(editors.storyId, storyId), language === "*" ? undefined : inArray(editors.languageCode, ["*", language]),
+    review ? eq(editors.role, "reviewer") : inArray(editors.role, ["editor", "reviewer"]),
+    editionGroupId === undefined ? undefined : editionGroupId === null ? isNotNull(editors.userId) : or(isNotNull(editors.userId), eq(editors.groupId, editionGroupId)),
+    or(eq(editors.userId, actor.id), exists(tx.select({ id: members.id }).from(members).where(and(
+      eq(members.groupId, editors.groupId), eq(members.userId, actor.id),
+      review ? inArray(members.role, ["owner", "manager", "reviewer"]) : undefined,
+    )))),
+  )).limit(1)
   if (!permission) rawReaderError(403, "editor_permission_required")
   return s
 }
@@ -70,16 +78,12 @@ export async function rawCheckReaderEditor(
 export async function rawCheckReaderOwner(
   actor: ReaderActor,
   storyId: string,
-  tx: Pick<Database, "execute"> | ReaderTransaction = getDatabase()
+  tx: Database | ReaderTransaction = getDatabase()
 ) {
   const s = await rawRequireStoryById(storyId, tx)
   if (!actor.isAdmin && s.owner_user_id !== actor.id)
     rawReaderError(403, "story_owner_required")
   return s
-}
-
-export function rawReaderPublicSql(alias: SQL = sql`s`) {
-  return sql`${alias}.deleted_at IS NULL AND ${alias}.publishing_state='published' AND ${alias}.status<>'draft' AND ${alias}.published_at<=clock_timestamp() AND ${alias}.rights_status<>'unknown'`
 }
 
 export async function rawAppendReaderEvent(
@@ -90,7 +94,5 @@ export async function rawAppendReaderEvent(
   event: string,
   actorId: string
 ) {
-  await tx.execute(
-    sql`INSERT INTO reader_outbox(resource_type,resource_id,actor_id,event_type,revision) VALUES(${type},${id}::uuid,${actorId}::uuid,${event},${version}) ON CONFLICT DO NOTHING`
-  )
+  await tx.insert(readerOutboxTable).values({ resourceType: type, resourceId: id, actorId, eventType: event, revision: version }).onConflictDoNothing()
 }

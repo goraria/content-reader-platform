@@ -26,10 +26,8 @@ it("compiles Reader/Primitive CSS in process without watching Next output or pkg
   }
   expect(result.css).toContain(".h-9")
   expect(result.css).toContain(".size-9")
-  const primitiveComponents = await realpath(
-    path.join(root, "node_modules/@gorth-com/primitive/src/components")
+  const primitiveDist = await realpath(
+    path.join(root, "node_modules/@gorth-com/primitive/dist")
   )
-  expect(paths.some((entry) => entry.startsWith(primitiveComponents))).toBe(
-    true
-  )
+  expect(paths.some((entry) => entry.startsWith(primitiveDist))).toBe(true)
 })

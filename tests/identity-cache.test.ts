@@ -15,13 +15,15 @@ vi.mock("@/utils/environment", () => ({
   oauthCookiePrefix: "gorth",
   appUrl: "https://reader.example.test",
   authUrl: "https://sso.example.test",
-  oauthAudience: "https://chat-api.example.test",
   oauthReadScope: "reader:read",
   oauthWriteScope: "reader:write",
   isProduction: true,
 }))
-vi.mock("@gorth-com/structure/modules/http", () => ({
-  createFetcher: () => fixture.fetcher,
+vi.mock("@gorth-com/structure/utils/transport", () => ({
+  transport: async (...args: unknown[]) => {
+    const response = await fixture.fetcher(...args);
+    return Response.json(response.data ?? null, { status: response.status });
+  },
 }))
 vi.mock("@/models/revocation", () => ({
   rawIsSsoSessionRevoked: fixture.revocation,
@@ -126,7 +128,7 @@ it("invalidates cached identities on grant revoke and fences an in-flight respon
 
 it("still verifies JWT audience/scopes and persistent revocation on cached API reads", async () => {
   const issuer = "https://sso.example.test/auth"
-  const audience = "https://chat-api.example.test"
+  const audience = "https://reader.example.test"
   const keys = await generateKeyPair("RS256")
   const jwk = {
     ...(await exportJWK(keys.publicKey)),
@@ -193,7 +195,7 @@ it("still verifies JWT audience/scopes and persistent revocation on cached API r
 it("uses the authoritative Hono session identity without a second UserInfo call on writes", async () => {
   const keys = await generateKeyPair("RS256")
   const issuer = "https://sso.example.test/auth"
-  const audience = "https://chat-api.example.test"
+  const audience = "https://reader.example.test"
   const jwk = {
     ...(await exportJWK(keys.publicKey)),
     kid: "session-fixture",
@@ -224,7 +226,7 @@ it("uses the authoritative Hono session identity without a second UserInfo call 
       email: "user@example.test",
       username: null,
       image: null,
-      role: "user",
+      role: "user" as const,
       status: "active" as const,
       bannedAt: null,
       deletedAt: null,

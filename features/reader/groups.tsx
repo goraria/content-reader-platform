@@ -35,15 +35,17 @@ export function ReaderGroups({
         error={data.isError}
         retry={() => void data.refetch()}
       />
-      {data.data?.data.map((g) => (
-        <Link
-          key={g.id}
-          href={"/group/" + g.id}
-          className="block rounded-lg border p-4"
-        >
-          <NavIdentity user={{ name: g.name }} description={g.description} />
-        </Link>
-      ))}
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        {data.data?.data.map((g) => (
+          <Link
+            key={g.id}
+            href={"/group/" + g.id}
+            className="block rounded-lg border p-4"
+          >
+            <NavIdentity user={{ name: g.name }} description={g.description} />
+          </Link>
+        ))}
+      </div>
       <div className="flex gap-2">
         <Button disabled={page === 1} onClick={() => setPage((p) => p - 1)}>
           Trang trước

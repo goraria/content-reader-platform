@@ -93,6 +93,29 @@ export const storyInput = z
     contributorIds: z.array(z.uuid()).max(20).default([]),
   })
   .strict()
+export const storyDraftFormSchema = storyInput.pick({
+  title: true,
+  slug: true,
+  type: true,
+})
+
+export const storyMetadataFormSchema = storyInput
+  .pick({
+    title: true,
+    description: true,
+    rating: true,
+    rightsStatus: true,
+    rightsStatement: true,
+    sourceUrl: true,
+  })
+  .extend({
+    description: storyInput.shape.description.unwrap(),
+    rating: storyInput.shape.rating.unwrap(),
+    rightsStatus: storyInput.shape.rightsStatus.unwrap(),
+    rightsStatement: storyInput.shape.rightsStatement.unwrap(),
+    sourceUrl: storyInput.shape.sourceUrl.unwrap(),
+  })
+
 export const storyUpdate = storyInput
   .partial()
   .extend({
@@ -168,6 +191,27 @@ export const chapterInput = z
     sourceNote: z.string().max(2000).default(""),
   })
   .strict()
+export const chapterDraftFormSchema = z.object({
+  title: chapterInput.shape.title.unwrap(),
+  text: chapterInput.shape.text.unwrap(),
+  pages: z
+    .array(
+      pageAssetInput.safeExtend({
+        alt: pageAssetInput.shape.alt.unwrap(),
+      })
+    )
+    .max(400),
+})
+
+export const chapterScheduleFormSchema = z.object({
+  availableAt: z
+    .string()
+    .refine(
+      (value) => Number.isFinite(Date.parse(value)),
+      "Chọn ngày giờ xuất bản hợp lệ."
+    ),
+})
+
 export const chapterUpdate = chapterInput
   .partial()
   .extend({
@@ -230,6 +274,9 @@ export const libraryCategories = [
   "dropped",
   "rereading",
 ] as const
+export const readerLibraryQuery = readerPageQuery.pick({ page: true }).extend({
+  category: z.enum(libraryCategories).optional(),
+})
 export const progressInput = z
   .object({
     storyId: z.uuid(),

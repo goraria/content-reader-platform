@@ -1,9 +1,10 @@
 import "server-only"
-import { sql } from "drizzle-orm"
+import { asc, eq, sql } from "drizzle-orm"
 import { getDatabase, type Database } from "@/database"
+import { volumesTable as table } from "@/database/schema"
 import { type z } from "@gorth-com/structure/cores/zod"
 import { volumeInput, volumeUpdate } from "@/schemas/reader"
-import { rawReaderRows, rawCheckReaderEditor, type ReaderActor, rawCheckReaderOwner, rawLockReaderActor, rawReaderError, type ReaderTransaction } from "@/models/index"
+import { rawCheckReaderEditor, type ReaderActor, rawCheckReaderOwner, rawLockReaderActor, rawReaderError, type ReaderTransaction } from "@/models/index"
 import { rawRequireEditionById } from "@/models/edition"
 import { rawAssertReaderWriteAllowed } from "@/services/reader-policy"
 import { rawTouchReaderMetadata } from "@/models/story"
@@ -18,10 +19,8 @@ export async function rawCreateReaderVolume(
   return getDatabase().transaction(async (tx) => {
     const e = await rawRequireEditionById(editionId, tx)
     await rawCheckReaderOwner(actor, String(e.story_id), tx)
-    const [row] = await rawReaderRows(
-      sql`INSERT INTO volume(edition_id,number,sort_order,title) VALUES(${editionId}::uuid,${v.number},${v.sortOrder},${v.title}) RETURNING id`,
-      tx
-    )
+    const [row] = await tx.insert(table).values({ editionId, number: v.number,
+      sortOrder: v.sortOrder, title: v.title }).returning({ id: table.id })
     return row
   })
 }
@@ -44,9 +43,10 @@ export async function rawUpdateReaderVolume(
       String(e.story_id),
       v.version
     )
-    await tx.execute(
-      sql`UPDATE volume SET title=${v.title ?? volume.title},number=${v.number ?? volume.number},sort_order=${v.sortOrder ?? volume.sort_order},updated_at=clock_timestamp() WHERE id=${id}::uuid`
-    )
+    await tx.update(table).set({ title: v.title ?? volume.title,
+      number: v.number ?? volume.number, sortOrder: v.sortOrder ?? volume.sort_order,
+      updatedAt: sql`clock_timestamp()`,
+    }).where(eq(table.id, id))
     return { id, version: root.version }
   })
 }
@@ -66,20 +66,22 @@ export async function rawListReaderVolumes(
     e.translation_group_id ? String(e.translation_group_id) : null
   )
   return {
-    data: await rawReaderRows(
-      sql`SELECT id,number,title,sort_order AS "sortOrder" FROM volume WHERE edition_id=${editionId}::uuid ORDER BY sort_order,id LIMIT 100 OFFSET ${(page - 1) * 100}`
-    ),
+    data: await getDatabase().select({ id: table.id, number: table.number, title: table.title,
+      sortOrder: table.sortOrder,
+    }).from(table).where(eq(table.editionId, editionId)).orderBy(asc(table.sortOrder), asc(table.id))
+      .limit(100).offset((page - 1) * 100),
   }
 }
 
 export async function rawRequireVolumeById(
   id: string,
-  tx: Pick<Database, "execute"> | ReaderTransaction = getDatabase()
+  tx: Pick<Database, "select"> | ReaderTransaction = getDatabase()
 ) {
-  const [v] = await rawReaderRows(
-    sql`SELECT * FROM volume WHERE id=${id}::uuid`,
-    tx
-  )
+  const [v] = await tx.select({ id: table.id, edition_id: table.editionId,
+    number: table.number, sort_order: table.sortOrder, title: table.title,
+    description: table.description, cover_image: table.coverImage,
+    published_at: table.publishedAt, created_at: table.createdAt, updated_at: table.updatedAt,
+  }).from(table).where(eq(table.id, id))
   if (!v) rawReaderError(404, "volume_not_found")
   return v
 }

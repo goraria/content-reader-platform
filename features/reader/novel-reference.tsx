@@ -1,6 +1,12 @@
 "use client"
 import { useState } from "react"
 import { Button } from "@gorth-com/primitive/custom/button"
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from "@gorth-com/primitive/default/card"
 import { useReaderQuery } from "@/queries/reader"
 import { ReaderState } from "@/components/reader/state"
 export function NovelReference({
@@ -43,16 +49,20 @@ export function NovelReference({
         error={q.isError}
         retry={() => void q.refetch()}
       />
-      {q.data?.data.map((v) => (
-        <article key={v.id} className="rounded-lg border p-4">
-          <h2 className="font-semibold">{v.name}</h2>
-          <p className="whitespace-pre-wrap">
-            {v.spoilerChapterId && !spoilers
-              ? "Nội dung có spoiler."
-              : v.description}
-          </p>
-        </article>
-      ))}
+      <div className="grid gap-4 md:grid-cols-2">
+        {q.data?.data.map((v) => (
+          <Card key={v.id}>
+            <CardHeader>
+              <CardTitle>{v.name}</CardTitle>
+            </CardHeader>
+            <CardContent className="whitespace-pre-wrap">
+              {v.spoilerChapterId && !spoilers
+                ? "Nội dung có spoiler."
+                : v.description}
+            </CardContent>
+          </Card>
+        ))}
+      </div>
       <div className="flex gap-2">
         <Button
           variant="outline"

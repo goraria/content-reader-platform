@@ -62,7 +62,7 @@ user session cookies.
 ## Environment
 
 Use root `.env.example`: `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_AUTH_URL`,
-`NEXT_OAUTH_CLIENT_ID`, `NEXT_OAUTH_AUDIENCE`, `NEXT_SESSION_SECRET`
+`NEXT_OAUTH_CLIENT_ID`, `NEXT_SESSION_SECRET`
 (at least 32 random bytes), and `DATABASE_URL` are required. Optional platform
 audiences use seven `NEXT_OAUTH_*_AUDIENCE` variables. There is no
 `NEXT_AUTH_SECRET`, BFF secret, retired server URL, or Vite auth contract.

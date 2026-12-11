@@ -14,7 +14,7 @@ import {
   SidebarTrigger,
 } from "@gorth-com/primitive/custom/sidebar"
 import { Button } from "@gorth-com/primitive/custom/button"
-import { Input } from "@gorth-com/primitive/default/input"
+import { HeaderSearchForm } from "@/components/form/header-search"
 import { Search, X } from "@gorth-com/primitive/cores/lucide"
 import { useAuth } from "@/hooks/use-auth"
 import { useUser } from "@/hooks/use-user"
@@ -61,25 +61,18 @@ function ReaderHeader() {
                   setSearching(false)
               }}
             >
-              <form
+              <HeaderSearchForm
                 className="flex gap-2"
-                onSubmit={(event) => {
-                  event.preventDefault()
-                  router.push(`/advanced-search?q=${encodeURIComponent(query)}`)
+                initialQuery={query}
+                label="Search stories"
+                onQueryChange={setQuery}
+                onSearch={(value) => {
+                  router.push(`/advanced-search?q=${encodeURIComponent(value)}`)
                   setSearching(false)
                 }}
-              >
-                <Input
-                  autoFocus
-                  aria-label="Search stories"
-                  placeholder="Search stories and authors..."
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Escape") setSearching(false)
-                  }}
-                />
-                <Button
+                inputProps={{ autoFocus: true, placeholder: "Search stories and authors...",
+                  onKeyDown: (event) => { if (event.key === "Escape") setSearching(false) } }}
+                after={<Button
                   type="button"
                   variant="ghost"
                   size="icon"
@@ -87,8 +80,8 @@ function ReaderHeader() {
                   onClick={() => setSearching(false)}
                 >
                   <X />
-                </Button>
-              </form>
+                </Button>}
+              />
               {query.trim() && (
                 <div className="absolute inset-x-0 top-full z-50 mt-2 max-h-80 overflow-y-auto rounded-lg border bg-popover p-1 shadow-lg">
                   {results.map((item) => (

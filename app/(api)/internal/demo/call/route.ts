@@ -1,10 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server"
 import { verifySession } from "@/lib/auth/dal"
-import { getSafeHeaders } from "@/utils/formatter"
-import type {
-  DemoApiData,
-  EndpointApiResponseEnvelope,
-} from "@/utils/interface"
+import { getSafeHeaders } from "@gorth-com/structure/utils/formatter"
+import type { DemoApiData, EndpointApiResponseEnvelope } from "@/modules/utils/interface"
 
 async function getRequestBody(request: NextRequest) {
   try {

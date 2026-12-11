@@ -2,10 +2,32 @@
 import { useState } from "react"
 import Link from "next/link"
 import { Button } from "@gorth-com/primitive/custom/button"
+import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "@gorth-com/primitive/custom/tabs"
 import { useReaderQuery, readerMutation } from "@/queries/reader"
 import { ReaderState } from "@/components/reader/state"
 import { toast } from "@gorth-com/primitive/custom/toast"
 export function ReaderNotificationList() {
+  return (
+    <Tabs defaultValue="system">
+      <TabsList>
+        <TabsTrigger value="chapters">Truyện theo dõi</TabsTrigger>
+        <TabsTrigger value="system">Hệ thống</TabsTrigger>
+      </TabsList>
+      <TabsContent value="chapters">
+        <NotificationRows chapters />
+      </TabsContent>
+      <TabsContent value="system">
+        <NotificationRows />
+      </TabsContent>
+    </Tabs>
+  )
+}
+function NotificationRows({ chapters = false }: { chapters?: boolean }) {
   const [offset, setOffset] = useState(0),
     q = useReaderQuery<{
       data: {
@@ -15,9 +37,19 @@ export function ReaderNotificationList() {
         createdAt: string
         readAt: string | null
         actionUrl: string | null
+        notificationType?: string
       }[]
       pagination: { hasMore: boolean }
-    }>("/notification", { limit: 20, offset }, true, true)
+    }>(
+      "/notification",
+      { limit: 20, offset, ...(chapters ? { type: "reader.chapter" } : {}) },
+      true,
+      true
+    )
+  const visible =
+    q.data?.data.filter(
+      (item) => chapters || item.notificationType !== "reader.chapter"
+    ) ?? []
   async function read(id?: string) {
     try {
       await readerMutation(
@@ -40,7 +72,7 @@ export function ReaderNotificationList() {
       <Button variant="outline" onClick={() => void read()}>
         Đánh dấu tất cả đã đọc
       </Button>
-      <Link href="/setting/notification" className="ml-4 text-sm">
+      <Link href="/settings/notification" className="ml-4 text-sm">
         Tùy chọn gửi
       </Link>
       <ReaderState
@@ -48,7 +80,7 @@ export function ReaderNotificationList() {
         error={q.isError}
         retry={() => void q.refetch()}
       />
-      {q.data?.data.map((n) => (
+      {visible.map((n) => (
         <article key={n.id} className="space-y-2 rounded-lg border p-4">
           <h2 className="font-semibold">{n.title}</h2>
           <p>{n.body}</p>
@@ -67,7 +99,13 @@ export function ReaderNotificationList() {
           )}
         </article>
       ))}
-      {q.data?.data.length === 0 && <p>Không có thông báo.</p>}
+      {q.isSuccess && visible.length === 0 && (
+        <p>
+          {chapters
+            ? "Chưa có thông báo chương mới."
+            : "Không có thông báo hệ thống trên trang này."}
+        </p>
+      )}
       <div className="flex gap-2">
         <Button
           disabled={!offset}

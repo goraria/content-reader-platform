@@ -3,8 +3,6 @@ import { useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Button } from "@gorth-com/primitive/custom/button"
-import { Input } from "@gorth-com/primitive/default/input"
-import { Textarea } from "@gorth-com/primitive/default/textarea"
 import {
   Card,
   CardContent,
@@ -18,14 +16,31 @@ import {
   EditionMetadata,
   VolumeMetadata,
   type ReaderVolume,
-} from "@/components/reader/publication-metadata"
-import { UploadPages, type EditorPage } from "@/components/reader/upload-pages"
+} from "@/components/form/publication-metadata"
+import { UploadPages } from "@/components/reader/upload-pages"
 import { useReaderQuery, readerMutation } from "@/queries/reader"
-import { useAuth } from "@/hooks/use-auth"
-import { useReaderUnsaved } from "@/hooks/use-reader-unsaved"
 import {
-  publicationKinds,
-  contentRatings,
+  ChapterCreateForm,
+  ChapterDraftForm,
+  ChapterScheduleForm,
+} from "@/components/form/studio-chapter"
+import {
+  StoryDraftForm,
+  StoryMetadataForm,
+} from "@/components/form/studio-story"
+import {
+  StudioTextControl,
+  StudioWorkflowForm,
+} from "@/components/form/studio-workflow"
+import { useAuth } from "@/hooks/use-auth"
+import { studioEditorRoleOptions, studioReferenceKindOptions } from "@/utils/renderer"
+import {
+  editionCreateFormSchema,
+  editorGrantFormSchema,
+  referenceCreateFormSchema,
+  volumeCreateFormSchema,
+} from "@/schemas/studio-workflow-form"
+import {
   type PublicationData,
   type Chapter,
   type ChapterData,
@@ -45,26 +60,7 @@ export function ReaderStudio() {
     [page, setPage] = useState(1),
     q = useReaderQuery<{
       data: { id: string; title: string; publishingState: string }[]
-    }>("/reader/studio/story", { page }, true, true),
-    [title, setTitle] = useState(""),
-    [slug, setSlug] = useState(""),
-    [type, setType] = useState("novel"),
-    [busy, setBusy] = useState(false)
-  async function create() {
-    setBusy(true)
-    try {
-      const row = await readerMutation<{ id: string }>("/reader/studio/story", {
-        title,
-        slug,
-        type,
-      })
-      router.push("/studio/" + row.id)
-    } catch (e) {
-      message(e)
-    } finally {
-      setBusy(false)
-    }
-  }
+    }>("/reader/studio/story", { page }, true, true)
   if (!auth.authenticated && !auth.loading) return <LoginGate />
   return (
     <section className="space-y-5">
@@ -73,35 +69,20 @@ export function ReaderStudio() {
         <CardHeader>
           <CardTitle>Tạo bản thảo</CardTitle>
         </CardHeader>
-        <CardContent className="space-y-3">
-          <Input
-            aria-label="Tên tác phẩm"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="Tên tác phẩm"
+        <CardContent>
+          <StoryDraftForm
+            onCreate={async (values) => {
+              try {
+                const row = await readerMutation<{ id: string }>(
+                  "/reader/studio/story",
+                  values
+                )
+                router.push("/studio/" + row.id)
+              } catch (error) {
+                message(error)
+              }
+            }}
           />
-          <Input
-            aria-label="Slug tác phẩm"
-            value={slug}
-            onChange={(e) => setSlug(e.target.value)}
-            placeholder="ten-tac-pham"
-          />
-          <select
-            aria-label="Loại tác phẩm"
-            className="h-9 rounded-md border bg-background px-2"
-            value={type}
-            onChange={(e) => setType(e.target.value)}
-          >
-            {publicationKinds.map((t) => (
-              <option key={t}>{t}</option>
-            ))}
-          </select>
-          <Button
-            disabled={busy || !title || !slug}
-            onClick={() => void create()}
-          >
-            Tạo bản thảo
-          </Button>
         </CardContent>
       </Card>
       <ReaderState
@@ -166,15 +147,8 @@ export function ReaderStudioStory({ id }: { id: string }) {
 function StoryDesk({ data }: { data: PublicationData }) {
   const s = data.publication,
     owner = Boolean(data.permissions?.manage),
-    [title, setTitle] = useState(s.title),
-    [description, setDescription] = useState(s.description ?? ""),
-    [rightsStatus, setRightsStatus] = useState(s.rightsStatus),
-    [rightsStatement, setRightsStatement] = useState(s.rightsStatement),
-    [sourceUrl, setSourceUrl] = useState(s.sourceUrl ?? ""),
-    [rating, setRating] = useState(s.rating),
     [selected, setSelected] = useState(data.editions[0]?.id ?? ""),
     [chapterPage, setChapterPage] = useState(1),
-    [selectedVolume, setSelectedVolume] = useState(""),
     volumes = useReaderQuery<{ data: ReaderVolume[] }>(
       "/reader/studio/edition/" + selected + "/volume",
       {},
@@ -197,7 +171,6 @@ function StoryDesk({ data }: { data: PublicationData }) {
       owner,
       true
     ),
-    [uploading, setUploading] = useState(false),
     chapters = useReaderQuery<{ data: Chapter[]; hasMore: boolean }>(
       "/reader/studio/edition/" + selected + "/chapter",
       { page: chapterPage },
@@ -205,38 +178,19 @@ function StoryDesk({ data }: { data: PublicationData }) {
       true
     ),
     [busy, setBusy] = useState(false),
-    [editionTitle, setEditionTitle] = useState(""),
-    [editionSlug, setEditionSlug] = useState(""),
-    [language, setLanguage] = useState("vi"),
     [group, setGroup] = useState(""),
     [groupSearch, setGroupSearch] = useState(""),
     groups = useReaderQuery<{ data: { id: string; name: string }[] }>(
       "/reader/taxonomy/group",
       { q: groupSearch }
     ),
-    [number, setNumber] = useState(""),
-    [chapterTitle, setChapterTitle] = useState(""),
-    [contentType, setContentType] = useState<"text" | "images" | "mixed">(
-      ["novel", "web_novel", "light_novel"].includes(s.type) ? "text" : "images"
-    ),
-    [text, setText] = useState(""),
-    [pages, setPages] = useState<EditorPage[]>([]),
-    [person, setPerson] = useState(""),
-    [role, setRole] = useState("editor"),
-    [grantLanguage, setGrantLanguage] = useState("vi"),
     [peopleSearch, setPeopleSearch] = useState(""),
     people = useReaderQuery<{ data: { id: string; name: string }[] }>(
       "/reader/studio/collaborator",
       { q: peopleSearch },
       owner,
       true
-    ),
-    [sourceNote, setSourceNote] = useState(""),
-    [volume, setVolume] = useState(""),
-    [volumeTitle, setVolumeTitle] = useState(""),
-    [referenceName, setReferenceName] = useState(""),
-    [referenceText, setReferenceText] = useState(""),
-    [referenceKind, setReferenceKind] = useState("character")
+    )
   async function act(
     path: string,
     body: unknown,
@@ -264,79 +218,26 @@ function StoryDesk({ data }: { data: PublicationData }) {
             <CardTitle>Thông tin và quyền nội dung</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
-            <Input
-              aria-label="Tên tác phẩm"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
+            <StoryMetadataForm
+              key={s.id}
+              initial={{
+                title: s.title,
+                description: s.description ?? "",
+                rating: s.rating,
+                rightsStatus: s.rightsStatus,
+                rightsStatement: s.rightsStatement,
+                sourceUrl: s.sourceUrl ?? "",
+              }}
+              pending={busy}
+              onSave={(value) =>
+                act(
+                  "/reader/studio/story/" + s.id,
+                  { ...value, version: s.version },
+                  "PATCH"
+                )
+              }
             />
-            <Textarea
-              aria-label="Mô tả"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-            />
-            <select
-              aria-label="Nhãn độ tuổi"
-              className="h-9 rounded-md border bg-background px-2"
-              value={rating}
-              onChange={(e) => setRating(e.target.value as typeof rating)}
-            >
-              {contentRatings.map((r) => (
-                <option key={r}>{r}</option>
-              ))}
-            </select>
-            <select
-              aria-label="Quyền nội dung"
-              className="h-9 rounded-md border bg-background px-2"
-              value={rightsStatus}
-              onChange={(e) => setRightsStatus(e.target.value)}
-            >
-              {[
-                "unknown",
-                "owned",
-                "licensed",
-                "permission",
-                "public_domain",
-              ].map((r) => (
-                <option key={r}>{r}</option>
-              ))}
-            </select>
-            <Textarea
-              aria-label="Chứng cứ/quyền sử dụng"
-              value={rightsStatement}
-              onChange={(e) => setRightsStatement(e.target.value)}
-              placeholder="Quyền sử dụng, tác giả, đơn vị cấp phép…"
-            />
-            <Input
-              aria-label="URL chứng cứ hoặc nguồn"
-              value={sourceUrl}
-              onChange={(e) => setSourceUrl(e.target.value)}
-              placeholder="https://…"
-            />
-            <p className="text-sm text-muted-foreground">
-              Nguồn bên thứ ba cần quản trị viên kiểm tra trước khi xuất bản.
-              Việc sửa tác phẩm đã xuất bản đưa tác phẩm về bản nháp.
-            </p>
             <div className="flex gap-2">
-              <Button
-                disabled={busy}
-                onClick={() =>
-                  void act(
-                    "/reader/studio/story/" + s.id,
-                    {
-                      version: s.version,
-                      title,
-                      description,
-                      rating,
-                      rightsStatus,
-                      rightsStatement,
-                      sourceUrl,
-                    },
-                    "PATCH"
-                  )
-                }
-              >
-                Lưu thông tin
-              </Button>
               {["publish", "hide", "remove"].map((action) => (
                 <Button
                   key={action}
@@ -384,127 +285,121 @@ function StoryDesk({ data }: { data: PublicationData }) {
             <CardTitle>Thêm phiên bản và cấp quyền ngôn ngữ</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
-            <Input
-              aria-label="Tên phiên bản"
-              value={editionTitle}
-              onChange={(e) => setEditionTitle(e.target.value)}
-              placeholder="Bản tiếng Việt"
-            />
-            <Input
-              aria-label="Slug phiên bản"
-              value={editionSlug}
-              onChange={(e) => setEditionSlug(e.target.value)}
-              placeholder="ban-tieng-viet"
-            />
-            <Input
-              aria-label="Ngôn ngữ phiên bản"
-              value={language}
-              onChange={(e) => setLanguage(e.target.value)}
-            />
-            <Input
-              aria-label="Tìm nhóm để gán phiên bản"
+            <StudioTextControl
+              id="translation-group-search"
+              label="Tìm nhóm để gán phiên bản"
               value={groupSearch}
-              onChange={(e) => setGroupSearch(e.target.value)}
+              onChange={setGroupSearch}
               placeholder="Tìm nhóm dịch…"
+              search
             />
-            <select
-              aria-label="Nhóm dịch"
-              className="h-9 rounded-md border bg-background px-2"
-              value={group}
-              onChange={(e) => setGroup(e.target.value)}
-            >
-              <option value="">Không gán nhóm</option>
-              {groups.data?.data.map((g) => (
-                <option key={g.id} value={g.id}>
-                  {g.name}
-                </option>
-              ))}
-            </select>
-            <Button
-              disabled={busy || !editionTitle || !editionSlug}
-              onClick={() =>
-                void act("/reader/studio/story/" + s.id + "/edition", {
-                  title: editionTitle,
-                  slug: editionSlug,
+            <StudioWorkflowForm
+              initial={{ title: "", slug: "", language: "vi", groupId: "" }}
+              schema={editionCreateFormSchema}
+              pending={busy}
+              onFieldChange={(name, value) => {
+                if (name === "groupId") setGroup(value)
+              }}
+              fields={[
+                {
+                  name: "title",
+                  label: "Tên phiên bản",
+                  placeholder: "Bản tiếng Việt",
+                },
+                {
+                  name: "slug",
+                  label: "Slug phiên bản",
+                  placeholder: "ban-tieng-viet",
+                },
+                { name: "language", label: "Ngôn ngữ phiên bản" },
+                {
+                  name: "groupId",
+                  label: "Nhóm dịch",
+                  options: [
+                    { value: "", label: "Không gán nhóm" },
+                    ...(groups.data?.data ?? []).map((item) => ({
+                      value: item.id,
+                      label: item.name,
+                    })),
+                  ],
+                },
+              ]}
+              actions={[
+                {
+                  id: "create",
+                  label: "Thêm phiên bản",
+                  isDisabled: ({ title, slug }) => !title || !slug,
+                },
+              ]}
+              onSave={({ title, slug, language, groupId }) =>
+                act("/reader/studio/story/" + s.id + "/edition", {
+                  title,
+                  slug,
                   language,
-                  groupId: group || null,
-                  type: group ? "fan_translation" : "original",
+                  groupId: groupId || null,
+                  type: groupId ? "fan_translation" : "original",
                 })
               }
-            >
-              Thêm phiên bản
-            </Button>
-            <Input
-              aria-label="Tìm biên tập viên"
+            />
+            <StudioTextControl
+              id="editor-search"
+              label="Tìm biên tập viên"
               value={peopleSearch}
-              onChange={(e) => setPeopleSearch(e.target.value)}
+              onChange={setPeopleSearch}
               placeholder="Tìm thành viên…"
+              search
             />
-            <select
-              aria-label="Biên tập viên"
-              className="h-9 rounded-md border bg-background px-2"
-              value={person}
-              onChange={(e) => setPerson(e.target.value)}
-            >
-              <option value="">Chọn thành viên</option>
-              {people.data?.data.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-            <select
-              aria-label="Vai trò biên tập"
-              className="h-9 rounded-md border bg-background px-2"
-              value={role}
-              onChange={(e) => setRole(e.target.value)}
-            >
-              <option value="editor">Biên tập</option>
-              <option value="reviewer">Duyệt</option>
-            </select>
-            <Input
-              aria-label="Ngôn ngữ được cấp quyền"
-              value={grantLanguage}
-              onChange={(e) => setGrantLanguage(e.target.value)}
+            <StudioWorkflowForm
+              initial={{ userId: "", role: "editor", language: "vi" }}
+              schema={editorGrantFormSchema}
+              pending={busy}
+              fields={[
+                {
+                  name: "userId",
+                  label: "Biên tập viên",
+                  options: [
+                    { value: "", label: "Chọn thành viên" },
+                    ...(people.data?.data ?? []).map((item) => ({
+                      value: item.id,
+                      label: item.name,
+                    })),
+                  ],
+                },
+                {
+                  name: "role",
+                  label: "Vai trò biên tập",
+                  options: studioEditorRoleOptions,
+                },
+                { name: "language", label: "Ngôn ngữ được cấp quyền" },
+              ]}
+              actions={[
+                {
+                  id: "grant",
+                  label: "Cấp quyền",
+                  isDisabled: ({ userId }) => !userId,
+                },
+                {
+                  id: "remove",
+                  label: "Thu hồi quyền",
+                  isDisabled: ({ userId }) => !userId,
+                },
+                ...(group
+                  ? [{ id: "group", label: "Cấp quyền ngôn ngữ cho nhóm" }]
+                  : []),
+              ]}
+              onSave={({ userId, role, language }, action) =>
+                act(
+                  "/reader/studio/story/" + s.id + "/editor",
+                  {
+                    ...(action === "group" ? { groupId: group } : { userId }),
+                    role,
+                    language,
+                    remove: action === "remove",
+                  },
+                  "PUT"
+                )
+              }
             />
-            <div className="flex gap-2">
-              {[false, true].map((remove) => (
-                <Button
-                  key={String(remove)}
-                  variant="outline"
-                  disabled={busy || !person}
-                  onClick={() =>
-                    void act(
-                      "/reader/studio/story/" + s.id + "/editor",
-                      { userId: person, role, language: grantLanguage, remove },
-                      "PUT"
-                    )
-                  }
-                >
-                  {remove ? "Thu hồi quyền" : "Cấp quyền"}
-                </Button>
-              ))}
-            </div>
-            {group && (
-              <Button
-                variant="outline"
-                disabled={busy}
-                onClick={() =>
-                  void act(
-                    "/reader/studio/story/" + s.id + "/editor",
-                    {
-                      groupId: group,
-                      role,
-                      language: grantLanguage,
-                      remove: false,
-                    },
-                    "PUT"
-                  )
-                }
-              >
-                Cấp quyền ngôn ngữ cho nhóm
-              </Button>
-            )}
             <ReaderState
               loading={editors.isLoading}
               error={editors.isError}
@@ -644,35 +539,29 @@ function StoryDesk({ data }: { data: PublicationData }) {
                 </Button>
               </div>
               {owner && (
-                <div className="flex flex-wrap gap-2">
-                  <Input
-                    aria-label="Số tập"
-                    placeholder="Số tập"
-                    value={volume}
-                    onChange={(e) => setVolume(e.target.value)}
-                  />
-                  <Input
-                    aria-label="Tên tập"
-                    value={volumeTitle}
-                    onChange={(e) => setVolumeTitle(e.target.value)}
-                    placeholder="Tên tập"
-                  />
-                  <Button
-                    disabled={busy || !volume}
-                    onClick={() =>
-                      void act(
-                        "/reader/studio/edition/" + selected + "/volume",
-                        {
-                          number: volume,
-                          sortOrder: Number(volume),
-                          title: volumeTitle,
-                        }
-                      )
-                    }
-                  >
-                    Thêm tập
-                  </Button>
-                </div>
+                <StudioWorkflowForm
+                  initial={{ number: "", title: "" }}
+                  schema={volumeCreateFormSchema}
+                  pending={busy}
+                  fields={[
+                    { name: "number", label: "Số tập" },
+                    { name: "title", label: "Tên tập" },
+                  ]}
+                  actions={[
+                    {
+                      id: "create",
+                      label: "Thêm tập",
+                      isDisabled: ({ number }) => !number,
+                    },
+                  ]}
+                  onSave={({ number, title }) =>
+                    act("/reader/studio/edition/" + selected + "/volume", {
+                      number,
+                      title,
+                      sortOrder: Number(number),
+                    })
+                  }
+                />
               )}
               <h3 className="font-semibold">Chương mới</h3>
               <ReaderState
@@ -680,83 +569,25 @@ function StoryDesk({ data }: { data: PublicationData }) {
                 error={volumes.isError}
                 retry={() => void volumes.refetch()}
               />
-              <select
-                aria-label="Tập của chương"
-                className="h-9 rounded-md border bg-background px-2"
-                value={selectedVolume}
-                onChange={(e) => setSelectedVolume(e.target.value)}
-              >
-                <option value="">Chương không thuộc tập</option>
-                {volumes.data?.data.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    Tập {v.number} · {v.title}
-                  </option>
-                ))}
-              </select>
-              <Input
-                aria-label="Số chương"
-                value={number}
-                onChange={(e) => setNumber(e.target.value)}
-                placeholder="Số chương"
-              />
-              <Input
-                aria-label="Tên chương"
-                value={chapterTitle}
-                onChange={(e) => setChapterTitle(e.target.value)}
-                placeholder="Tên chương"
-              />
-              <select
-                aria-label="Định dạng chương"
-                className="h-9 rounded-md border bg-background px-2"
-                value={contentType}
-                onChange={(e) =>
-                  setContentType(e.target.value as typeof contentType)
+              <ChapterCreateForm
+                editionId={selected}
+                initialFormat={
+                  ["novel", "web_novel", "light_novel"].includes(s.type)
+                    ? "text"
+                    : "images"
                 }
-              >
-                <option value="text">Văn bản</option>
-                <option value="images">Ảnh</option>
-                <option value="mixed">Văn bản và ảnh</option>
-              </select>
-              {contentType !== "images" && (
-                <Textarea
-                  aria-label="Nội dung chương"
-                  value={text}
-                  onChange={(e) => setText(e.target.value)}
-                  placeholder="Văn bản chương gốc, đoạn cách nhau một dòng trống…"
-                  rows={12}
-                />
-              )}
-              <Input
-                aria-label="Nguồn dịch/chú thích"
-                value={sourceNote}
-                onChange={(e) => setSourceNote(e.target.value)}
-                placeholder="Nhóm dịch, nguồn và chú thích…"
-              />
-              {contentType !== "text" && (
-                <UploadPages
-                  pages={pages}
-                  onChange={setPages}
-                  onBusy={setUploading}
-                />
-              )}
-              <Button
-                disabled={busy || uploading || !number}
-                onClick={() =>
-                  void act("/reader/studio/edition/" + selected + "/chapter", {
+                volumes={volumes.data?.data ?? []}
+                pending={busy}
+                onSave={({ number, volumeId, ...chapter }) =>
+                  act("/reader/studio/edition/" + selected + "/chapter", {
+                    ...chapter,
                     number,
                     sortOrder: Math.round(Number(number) * 100),
                     slug: "chapter-" + number.replaceAll(".", "-"),
-                    title: chapterTitle,
-                    contentType,
-                    text,
-                    pages,
-                    sourceNote,
-                    volumeId: selectedVolume || null,
+                    volumeId: volumeId || null,
                   })
                 }
-              >
-                Lưu chương nháp
-              </Button>
+              />
             </>
           )}
         </CardContent>
@@ -766,40 +597,35 @@ function StoryDesk({ data }: { data: PublicationData }) {
           <CardTitle>Nhân vật và thuật ngữ</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
-          <select
-            aria-label="Loại tham chiếu"
-            className="h-9 rounded-md border bg-background px-2"
-            value={referenceKind}
-            onChange={(e) => setReferenceKind(e.target.value)}
-          >
-            <option value="character">Nhân vật</option>
-            <option value="glossary">Thuật ngữ</option>
-          </select>
-          <Input
-            aria-label="Tên tham chiếu"
-            value={referenceName}
-            onChange={(e) => setReferenceName(e.target.value)}
-          />
-          <Textarea
-            aria-label="Mô tả tham chiếu"
-            value={referenceText}
-            onChange={(e) => setReferenceText(e.target.value)}
-          />
-          <Button
-            disabled={busy || !referenceName}
-            onClick={() =>
-              void act("/reader/studio/story/" + s.id + "/reference", {
-                kind: referenceKind,
-                name: referenceName,
-                description: referenceText,
+          <StudioWorkflowForm
+            initial={{ kind: "character", name: "", description: "" }}
+            schema={referenceCreateFormSchema}
+            pending={busy}
+            fields={[
+              {
+                name: "kind",
+                label: "Loại tham chiếu",
+                options: studioReferenceKindOptions,
+              },
+              { name: "name", label: "Tên tham chiếu" },
+              {
+                name: "description",
+                label: "Mô tả tham chiếu",
+                multiline: true,
+              },
+            ]}
+            actions={[
+              { id: "create", label: "Thêm", isDisabled: ({ name }) => !name },
+            ]}
+            onSave={(values) =>
+              act("/reader/studio/story/" + s.id + "/reference", {
+                ...values,
                 language:
-                  data.editions.find((e) => e.id === selected)?.languageCode ??
-                  "vi",
+                  data.editions.find((edition) => edition.id === selected)
+                    ?.languageCode ?? "vi",
               })
             }
-          >
-            Thêm
-          </Button>
+          />
         </CardContent>
       </Card>
     </section>
@@ -827,19 +653,7 @@ export function ReaderStudioChapter({ id }: { id: string }) {
 }
 function ChapterDesk({ data }: { data: ChapterData }) {
   const c = data.chapter,
-    [uploading, setUploading] = useState(false),
-    [text, setText] = useState(data.content?.text ?? ""),
-    [title, setTitle] = useState(c.title),
-    [pages, setPages] = useState<EditorPage[]>(
-      data.pages.map((p) => ({
-        assetId: p.assetId,
-        width: p.width,
-        height: p.height,
-        alt: p.alt ?? "",
-      }))
-    ),
     [busy, setBusy] = useState(false),
-    [schedule, setSchedule] = useState(""),
     [error, setError] = useState<string | null>(null),
     [revisionPage, setRevisionPage] = useState(1),
     history = useReaderQuery<{
@@ -850,20 +664,6 @@ function ChapterDesk({ data }: { data: ChapterData }) {
       true,
       true
     )
-  useReaderUnsaved(
-    !busy &&
-      (text !== (data.content?.text ?? "") ||
-        title !== c.title ||
-        JSON.stringify(pages) !==
-          JSON.stringify(
-            data.pages.map((p) => ({
-              assetId: p.assetId,
-              width: p.width,
-              height: p.height,
-              alt: p.alt ?? "",
-            }))
-          ))
-  )
   async function act(body: unknown, update = false) {
     setBusy(true)
     setError(null)
@@ -891,32 +691,14 @@ function ChapterDesk({ data }: { data: ChapterData }) {
       <p>
         {c.status} · version {c.version}
       </p>
-      <Input
-        aria-label="Tiêu đề chương"
-        value={title}
-        onChange={(e) => setTitle(e.target.value)}
+      <ChapterDraftForm
+        key={c.id}
+        data={data}
+        pending={busy}
+        onSave={(value) => act(value, true)}
       />
-      {c.contentType !== "images" && (
-        <Textarea
-          aria-label="Nội dung chương"
-          rows={20}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-        />
-      )}
-      {c.contentType !== "text" && (
-        <UploadPages pages={pages} onChange={setPages} onBusy={setUploading} />
-      )}
       {error && <p role="alert">{error}</p>}
       <div className="flex flex-wrap gap-2">
-        <Button
-          disabled={busy}
-          onClick={() => {
-            if (!uploading) void act({ title, text, pages }, true)
-          }}
-        >
-          Lưu bản nháp
-        </Button>
         <Button
           variant="outline"
           disabled={busy}
@@ -948,26 +730,11 @@ function ChapterDesk({ data }: { data: ChapterData }) {
           Gỡ chương
         </Button>
       </div>
-      <div className="flex gap-2">
-        <Input
-          aria-label="Ngày giờ xuất bản"
-          type="datetime-local"
-          value={schedule}
-          onChange={(e) => setSchedule(e.target.value)}
-        />
-        <Button
-          disabled={busy || !schedule || !data.permissions?.review}
-          variant="outline"
-          onClick={() =>
-            void act({
-              action: "schedule",
-              availableAt: new Date(schedule).toISOString(),
-            })
-          }
-        >
-          Lên lịch
-        </Button>
-      </div>
+      <ChapterScheduleForm
+        key={c.id + "-schedule"}
+        disabled={busy || !data.permissions?.review}
+        onSchedule={(availableAt) => act({ action: "schedule", availableAt })}
+      />
       <h2 className="text-xl font-semibold">Revision</h2>
       {history.data?.data.map((r) => (
         <div

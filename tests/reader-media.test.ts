@@ -11,9 +11,11 @@ vi.mock("@/services/reader-platform", () => ({
 }))
 vi.mock("@/models/chapter", () => ({
   rawCheckReaderChapterAccess: f.chapter,
+  rawGetReaderPageAsset: async () => (await f.rows())[0],
 }))
 vi.mock("@/models/story", () => ({
   rawGetReaderStory: f.story,
+  rawGetReaderCoverAsset: async () => (await f.rows())[0],
 }))
 vi.mock("@/models/index", async (original) => ({
   ...(await original<typeof import("@/models/index")>()),

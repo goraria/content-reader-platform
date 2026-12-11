@@ -1,5 +1,5 @@
 "use client"
-import { caller } from "@/utils/caller"
+import { fetcher } from "@/utils/fetcher"
 export interface ReaderPreference {
   notificationType: string
   channel: string
@@ -7,7 +7,7 @@ export interface ReaderPreference {
   mutedUntil: string | null
 }
 export async function readerNotificationPreferences() {
-  return caller<ReaderPreference[]>({
+  return fetcher<ReaderPreference[]>({
     url: "/external/notification/preference",
     baseURL: null,
     cache: "no-store",
@@ -18,7 +18,7 @@ export async function setReaderNotificationPreference(
   enabled: boolean
 ) {
   for (const type of ["*", "reader.chapter"])
-    await caller({
+    await fetcher({
       url: "/external/notification/preference",
       baseURL: null,
       method: "PUT",

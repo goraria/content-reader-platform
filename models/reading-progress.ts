@@ -1,5 +1,6 @@
 import "server-only"
-import { sql } from "drizzle-orm"
+import {and,desc,eq,isNotNull,sql} from "drizzle-orm"
+import {readingProgressTable as table} from "@/database/schema"
 import { type z } from "@gorth-com/structure/cores/zod"
 import { getDatabase } from "@/database"
 import { progressInput, importInput } from "@/schemas/reader"
@@ -11,9 +12,7 @@ export async function rawGetReaderProgress(
   actor: ReaderActor,
   storyId: string
 ) {
-  const [p] = await rawReaderRows(
-    sql`SELECT story_id AS "storyId",chapter_id AS "chapterId",status,page_number AS "pageNumber",progress_percent AS "progressPercent",position_anchor AS anchor,in_library AS "inLibrary",version,last_read_at AS "lastReadAt" FROM reading_progress WHERE user_id=${actor.id}::uuid AND story_id=${storyId}::uuid`
-  )
+  const [p] = await rawReaderRows(getDatabase().select({storyId:table.storyId,chapterId:table.chapterId,status:table.status,pageNumber:table.pageNumber,progressPercent:table.progressPercent,anchor:table.positionAnchor,inLibrary:table.inLibrary,version:table.version,lastReadAt:table.lastReadAt}).from(table).where(and(eq(table.userId,actor.id),eq(table.storyId,storyId))))
   return p ?? null
 }
 
@@ -33,13 +32,9 @@ export async function rawSaveReaderProgress(
     )
       rawReaderError(400, "invalid_page_position")
   }
-  const [row] = await rawReaderRows(
-    sql`INSERT INTO reading_progress(user_id,story_id,chapter_id,status,page_number,progress_percent,position_anchor,in_library,last_read_at,version) SELECT ${actor.id}::uuid,${v.storyId}::uuid,${v.chapterId ?? null}::uuid,${v.status ?? "reading"},${v.pageNumber ?? null},${v.progressPercent ?? 0},${v.anchor ?? null},${v.inLibrary ?? false},CASE WHEN ${Boolean(v.chapterId)} THEN clock_timestamp() ELSE NULL END,1 WHERE ${v.version === 0} ON CONFLICT(user_id,story_id) DO NOTHING RETURNING story_id AS "storyId",version`
-  )
+  const [row] = v.version===0 ? await getDatabase().insert(table).values({userId:actor.id,storyId:v.storyId,chapterId:v.chapterId??null,status:v.status??"reading",pageNumber:v.pageNumber??null,progressPercent:v.progressPercent??0,positionAnchor:v.anchor??null,inLibrary:v.inLibrary??false,lastReadAt:v.chapterId?sql`clock_timestamp()`:null,version:1}).onConflictDoNothing({target:[table.userId,table.storyId]}).returning({storyId:table.storyId,version:table.version}) : []
   if (row) return row
-  const [updated] = await rawReaderRows(
-    sql`UPDATE reading_progress SET chapter_id=CASE WHEN ${v.chapterId !== undefined} THEN ${v.chapterId ?? null}::uuid ELSE chapter_id END,status=coalesce(${v.status ?? null}::reading_status_enum,status),page_number=coalesce(${v.pageNumber ?? null},page_number),progress_percent=coalesce(${v.progressPercent ?? null},progress_percent),position_anchor=coalesce(${v.anchor ?? null},position_anchor),in_library=coalesce(${v.inLibrary ?? null},in_library),last_read_at=CASE WHEN ${Boolean(v.chapterId)} THEN clock_timestamp() ELSE last_read_at END,version=version+1,updated_at=clock_timestamp() WHERE user_id=${actor.id}::uuid AND story_id=${v.storyId}::uuid AND version=${v.version} RETURNING story_id AS "storyId",version`
-  )
+  const [updated] = await getDatabase().update(table).set({chapterId:v.chapterId===undefined?table.chapterId:v.chapterId??null,status:v.status??table.status,pageNumber:v.pageNumber??table.pageNumber,progressPercent:v.progressPercent===undefined?table.progressPercent:v.progressPercent,positionAnchor:v.anchor??table.positionAnchor,inLibrary:v.inLibrary??table.inLibrary,lastReadAt:v.chapterId?sql`clock_timestamp()`:table.lastReadAt,version:sql`${table.version}+1`,updatedAt:sql`clock_timestamp()`}).where(and(eq(table.userId,actor.id),eq(table.storyId,v.storyId),eq(table.version,v.version))).returning({storyId:table.storyId,version:table.version})
   if (!updated) rawReaderError(409, "progress_version_conflict")
   return updated
 }
@@ -47,11 +42,10 @@ export async function rawSaveReaderProgress(
 export async function rawListReaderLibrary(
   actor: ReaderActor,
   history = false,
-  page = 1
+  page = 1,
+  category?: NonNullable<z.infer<typeof progressInput>["status"]>
 ) {
-  const rows = await rawReaderRows(
-    sql`SELECT story_id AS id,chapter_id AS chapter,status AS category,page_number AS "pageNumber",position_anchor AS anchor,version,updated_at AS "updatedAt" FROM reading_progress WHERE user_id=${actor.id}::uuid AND ${history ? sql`last_read_at IS NOT NULL` : sql`in_library`} ORDER BY ${history ? sql`last_read_at` : sql`updated_at`} DESC,id DESC LIMIT 25 OFFSET ${(page - 1) * 24}`
-  )
+  const rows = await rawReaderRows(getDatabase().select({id:table.storyId,chapter:table.chapterId,category:table.status,pageNumber:table.pageNumber,anchor:table.positionAnchor,version:table.version,updatedAt:table.updatedAt}).from(table).where(and(eq(table.userId,actor.id),history?isNotNull(table.lastReadAt):eq(table.inLibrary,true),category?eq(table.status,category):undefined)).orderBy(desc(history?table.lastReadAt:table.updatedAt),desc(table.storyId)).limit(25).offset((page-1)*24))
   const data: Record<string, unknown>[] = []
   for (const p of rows.slice(0, 24)) {
     try {
@@ -71,13 +65,9 @@ export async function rawRemoveReaderLibrary(
   history = false
 ) {
   if (history)
-    await getDatabase().execute(
-      sql`UPDATE reading_progress SET last_read_at=NULL,chapter_id=NULL,page_number=NULL,position_anchor=NULL,version=version+1 WHERE user_id=${actor.id}::uuid AND story_id=${storyId}::uuid`
-    )
+    await getDatabase().update(table).set({lastReadAt:null,chapterId:null,pageNumber:null,positionAnchor:null,version:sql`${table.version}+1`}).where(and(eq(table.userId,actor.id),eq(table.storyId,storyId)))
   else
-    await getDatabase().execute(
-      sql`UPDATE reading_progress SET in_library=false,version=version+1 WHERE user_id=${actor.id}::uuid AND story_id=${storyId}::uuid`
-    )
+    await getDatabase().update(table).set({inLibrary:false,version:sql`${table.version}+1`}).where(and(eq(table.userId,actor.id),eq(table.storyId,storyId)))
   return { removed: true }
 }
 
@@ -86,13 +76,9 @@ export async function rawClearReaderLibrary(
   history = false
 ) {
   if (history)
-    await getDatabase().execute(
-      sql`UPDATE reading_progress SET last_read_at=NULL,chapter_id=NULL,page_number=NULL,position_anchor=NULL,version=version+1 WHERE user_id=${actor.id}::uuid`
-    )
+    await getDatabase().update(table).set({lastReadAt:null,chapterId:null,pageNumber:null,positionAnchor:null,version:sql`${table.version}+1`}).where(eq(table.userId,actor.id))
   else
-    await getDatabase().execute(
-      sql`UPDATE reading_progress SET in_library=false,version=version+1 WHERE user_id=${actor.id}::uuid`
-    )
+    await getDatabase().update(table).set({inLibrary:false,version:sql`${table.version}+1`}).where(eq(table.userId,actor.id))
   return { removed: true }
 }
 

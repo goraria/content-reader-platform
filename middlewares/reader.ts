@@ -3,8 +3,8 @@ import type { MiddlewareHandler } from "hono"
 import { getSessionCookie } from "better-auth/cookies"
 import { requireAuth } from "@/middlewares/auth"
 import { oauthCookiePrefix } from "@/utils/environment"
-import type { ApiEnv } from "@/utils/interface"
-export function readerOptionalAuth(): MiddlewareHandler<ApiEnv> {
+import type { Binding } from "@/modules/utils/interface"
+export function readerOptionalAuth(): MiddlewareHandler<Binding> {
   return async (c, next) => {
     if (
       c.req.header("authorization") ||

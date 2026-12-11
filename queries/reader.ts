@@ -1,20 +1,21 @@
 "use client"
-import { caller, useCallerQuery } from "@/utils/caller"
+import type { FetcherError } from "@gorth-com/primitive/utils/fetcher";
+import { fetcher, useFetcherQuery } from "@/utils/fetcher"
 import { useAuth } from "@/hooks/use-auth"
 export type ReaderSource = "gorth"
 export function useReaderQuery<T>(
   path: string,
-  params: Record<string, unknown> = {},
+  query: Record<string, unknown> = {},
   enabled = true,
   privateData = false
 ) {
   const auth = useAuth()
-  return useCallerQuery<T>({
+  return useFetcherQuery<T, FetcherError, T>({
     url: path,
     method: "GET",
     unwrapData: false,
-    params,
-    queryKey: ["reader", auth.account?.id, path, params],
+    query,
+    queryKey: ["reader", auth.account?.id, path, query],
     queryOptions: {
       enabled: enabled && !auth.loading && (!privateData || auth.authenticated),
       retry: false,
@@ -28,7 +29,7 @@ export async function readerMutation<T = unknown>(
   body: unknown = {},
   method: "POST" | "PUT" | "PATCH" | "DELETE" = "POST"
 ) {
-  const result = await caller<T>({ url: path, method, body })
+  const result = await fetcher<T>({ url: path, method, body })
   if (typeof window !== "undefined" && !path.startsWith("/internal/reader/upload"))
     window.dispatchEvent(
       new CustomEvent(
@@ -41,9 +42,9 @@ export async function readerMutation<T = unknown>(
 }
 export async function readerRequest<T>(
   path: string,
-  params: Record<string, unknown> = {}
+  query: Record<string, unknown> = {}
 ) {
-  return caller<T>({ url: path, params, unwrapData: false })
+  return fetcher<T>({ url: path, query, unwrapData: false })
 }
 export async function uploadReaderFile(
   file: File,
@@ -51,7 +52,7 @@ export async function uploadReaderFile(
   signal: AbortSignal,
   onProgress: (v: number) => void
 ) {
-  const session = await caller<{
+  const session = await fetcher<{
     asset: { id: string }
     upload: { id: string; url: string; headers: Record<string, string> }
   }>({

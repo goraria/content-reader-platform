@@ -1,7 +1,8 @@
 import "server-only"
-import { sql } from "drizzle-orm"
 import { rawReaderPlatformRequest } from "@/services/reader-platform"
-import { rawReaderRows, rawReaderError, type ReaderActor } from "@/models/index"
+import { rawReaderError, type ReaderActor } from "@/models/index"
+import { rawGetReaderPageAsset } from "@/models/chapter"
+import { rawGetReaderCoverAsset } from "@/models/story"
 import { rawCheckReaderChapterAccess } from "@/models/chapter"
 import { rawGetReaderStory } from "@/models/story"
 import type { z } from "@gorth-com/structure/cores/zod"
@@ -82,9 +83,7 @@ export async function rawReaderPageUrl(
   id: string,
   preview = false
 ) {
-  const [page] = await rawReaderRows(
-    sql`SELECT chapter_id,media_asset_id FROM chapter_page WHERE id=${id}::uuid AND media_asset_id IS NOT NULL`
-  )
+  const page = await rawGetReaderPageAsset(id)
   if (!page) rawReaderError(404, "page_not_found")
   await rawCheckReaderChapterAccess(actor, String(page.chapter_id), preview)
   return rawReaderPlatformRequest<{ url: string; expiresIn: number }>(
@@ -99,9 +98,7 @@ export async function rawReaderCoverUrl(
   id: string
 ) {
   await rawGetReaderStory(actor, id)
-  const [s] = await rawReaderRows(
-    sql`SELECT cover_asset_id FROM story WHERE id=${id}::uuid`
-  )
+  const s = await rawGetReaderCoverAsset(id)
   if (!s?.cover_asset_id) rawReaderError(404, "cover_not_found")
   return rawReaderPlatformRequest<{ url: string; expiresIn: number }>(
     "media",

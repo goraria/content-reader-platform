@@ -2,12 +2,12 @@
 
 
 import {
-  createMutationService,
-  createQueryService,
+  createMutation,
+  createQuery,
   defineMutation,
   defineQuery,
   type HttpMethod,
-} from "@/utils/caller"
+} from "@/utils/fetcher"
 import { useAuth } from "@/hooks/use-auth"
 
 export interface ResourceTarget {
@@ -103,7 +103,7 @@ const summaryService = defineQuery<ResourceInteractionSummary, ResourceTarget>({
     url: resourcePath("summary", resourceType),
     method: "GET",
     auth: false,
-    params: { id: resourceId },
+    query: { id: resourceId },
   }),
   queryOptions: ({ resourceId }) => ({
     enabled: Boolean(resourceId),
@@ -126,7 +126,7 @@ const stateService = defineQuery<
   query: ({ resourceId, resourceType }) => ({
     url: resourcePath("state", resourceType),
     method: "GET",
-    params: { id: resourceId },
+    query: { id: resourceId },
   }),
   queryOptions: ({ resourceId, enabled }) => ({
     enabled: enabled && Boolean(resourceId),
@@ -166,7 +166,7 @@ const commentsService = defineQuery<
     method: "GET",
     auth: false,
     unwrapData: false,
-    params: {
+    query: {
       id: resourceId,
       limit,
       offset,
@@ -190,7 +190,7 @@ const interactionMutationService = defineMutation<
         : resourcePath(action === "reaction" ? "react" : action, resourceType),
     method,
     body,
-    params: {
+    query: {
       id: resourceId,
       ...(action === "bookmark" ? { list: "bookmark" } : {}),
     },
@@ -218,7 +218,7 @@ const commentMutationService = defineMutation<unknown, ResourceCommentMutation>(
               ? "PUT"
               : "POST",
       body,
-      params: isReaction
+      query: isReaction
         ? { id: commentId }
         : { id: resourceId, ...(commentId ? { comment: commentId } : {}) },
       toast: { error: (error) => error.message },
@@ -229,9 +229,9 @@ const commentMutationService = defineMutation<unknown, ResourceCommentMutation>(
   ],
 })
 
-const useSummary = createQueryService(summaryService),
-  useStateQuery = createQueryService(stateService),
-  useComments = createQueryService(commentsService)
+const useSummary = createQuery(summaryService),
+  useStateQuery = createQuery(stateService),
+  useComments = createQuery(commentsService)
 export function useResourceInteractionSummaryQuery(input: ResourceTarget) {
   const auth = useAuth()
   return useSummary({
@@ -261,9 +261,9 @@ export function useResourceCommentsQuery(
     subject: auth.account?.id,
   })
 }
-export const useResourceInteractionMutation = createMutationService(
+export const useResourceInteractionMutation = createMutation(
   interactionMutationService
 )
-export const useResourceCommentMutation = createMutationService(
+export const useResourceCommentMutation = createMutation(
   commentMutationService
 )

@@ -1,5 +1,5 @@
 "use client"
-import { caller } from "@/utils/caller"
+import { fetcher } from "@/utils/fetcher"
 export interface ReaderPlan {
   id: string
   name: string
@@ -39,36 +39,36 @@ export interface ReaderCheckout {
 export async function readerBillingSnapshot(offset = 0) {
   const [catalog, subscriptions, invoices, payments, entitlements] =
     await Promise.all([
-      caller<ReaderPlan[]>({
+      fetcher<ReaderPlan[]>({
         url: "/external/billing/catalog",
         baseURL: null,
-        params: { application: "reader", limit: 50, offset: 0 },
+        query: { application: "reader", limit: 50, offset: 0 },
       }),
-      caller<ReaderSubscription[]>({
+      fetcher<ReaderSubscription[]>({
         url: "/external/billing/subscription",
         baseURL: null,
-        params: { limit: 20, offset },
+        query: { limit: 20, offset },
       }),
-      caller<ReaderInvoice[]>({
+      fetcher<ReaderInvoice[]>({
         url: "/external/billing/invoice",
         baseURL: null,
-        params: { limit: 20, offset },
+        query: { limit: 20, offset },
       }),
-      caller<ReaderPayment[]>({
+      fetcher<ReaderPayment[]>({
         url: "/external/payment",
         baseURL: null,
-        params: { limit: 20, offset, referenceType: "invoice" },
+        query: { limit: 20, offset, referenceType: "invoice" },
       }),
-      caller<{ featureKey?: string; value: unknown }[]>({
+      fetcher<{ featureKey?: string; value: unknown }[]>({
         url: "/external/billing/entitlement",
         baseURL: null,
-        params: { application: "reader" },
+        query: { application: "reader" },
       }),
     ])
   return { catalog, subscriptions, invoices, payments, entitlements }
 }
 export async function readerSubscribe(priceId: string) {
-  return caller({
+  return fetcher({
     url: "/external/billing/subscription",
     baseURL: null,
     method: "POST",
@@ -76,7 +76,7 @@ export async function readerSubscribe(priceId: string) {
   })
 }
 export async function readerCancelSubscription(id: string, resume: boolean) {
-  return caller({
+  return fetcher({
     url: `/external/billing/subscription/${id}/${resume ? "resume" : "cancel"}`,
     baseURL: null,
     method: "POST",
@@ -84,7 +84,7 @@ export async function readerCancelSubscription(id: string, resume: boolean) {
   })
 }
 export async function readerPayInvoice(id: string, provider: string) {
-  return caller<ReaderCheckout>({
+  return fetcher<ReaderCheckout>({
     url: `/external/billing/invoice/${id}/payment`,
     baseURL: null,
     method: "POST",
@@ -94,7 +94,7 @@ export async function readerPayInvoice(id: string, provider: string) {
   })
 }
 export async function readerReconcileInvoice(id: string, paymentId: string) {
-  return caller({
+  return fetcher({
     url: `/external/billing/invoice/${id}/reconcile`,
     baseURL: null,
     method: "POST",

@@ -1,16 +1,18 @@
 import "server-only"
-import { sql } from "drizzle-orm"
+import {and,asc,count,desc,eq,gt,isNotNull,isNull,lt,lte,max,sql} from "drizzle-orm"
+import {chaptersTable as c,editionsTable as ed,volumesTable as vol,chapterContentsTable as cc,chapterPagesTable as cp,novelChapterRevisionsTable as nr} from "@/database/schema"
 import { getDatabase, type Database } from "@/database"
 import { type z } from "@gorth-com/structure/cores/zod"
 import { chapterInput, chapterUpdate, publicationAction } from "@/schemas/reader"
-import { rawReaderRows, rawReaderError, rawCheckReaderEditor, type ReaderActor, rawAppendReaderEvent, rawLockReaderActor, type ReaderTransaction } from "@/models/index"
+import { rawReaderRows,rawReaderColumns, rawReaderError, rawCheckReaderEditor, type ReaderActor, rawAppendReaderEvent, rawLockReaderActor, type ReaderTransaction } from "@/models/index"
 import { rawRequireEditionById } from "@/models/edition"
-import { rawRequireStoryById, rawGetReaderStory } from "@/models/story"
+import { rawRequireStoryById, rawGetReaderStory,rawPublicReaderChapter } from "@/models/story"
 import { rawFilterReaderPolicy, rawAssertReaderWriteAllowed } from "@/services/reader-policy"
-import { chapterProjection } from "@/schemas/reader-selection"
 import { rawInspectReaderAssets } from "@/services/reader-media"
 import { cleanNovelText } from "@/utils/reader-formatter"
 import { rawWriteReaderChapterSnapshot } from "@/models/novel-chapter-revision"
+
+const chapterProjection={id:c.id,editionId:c.editionId,volumeId:c.volumeId,number:c.number,sortOrder:c.sortOrder,title:c.title,contentType:c.contentType,status:c.status,pageCount:c.pageCount,wordCount:c.wordCount,publishedAt:c.publishedAt,availableAt:c.availableAt,version:c.version,reviewRequested:c.reviewRequested,sourceNote:c.sourceNote,createdBy:c.createdByUserId,languageCode:ed.languageCode}
 
 export async function rawListReaderChapters(
   actor: ReaderActor | null,
@@ -18,9 +20,7 @@ export async function rawListReaderChapters(
   page = 1,
   preview = false
 ) {
-  const [e] = await rawReaderRows(
-    sql`SELECT * FROM edition WHERE id=${editionId}::uuid AND deleted_at IS NULL`
-  )
+  const e = await rawRequireEditionById(editionId)
   if (!e) rawReaderError(404, "edition_not_found")
   if (preview) {
     if (!actor) rawReaderError(401, "unauthorized")
@@ -34,9 +34,7 @@ export async function rawListReaderChapters(
     )
   }
   await rawGetReaderStory(actor, String(e.story_id), preview)
-  const rows = await rawReaderRows(
-    sql`SELECT ${chapterProjection} FROM chapter c JOIN edition e ON e.id=c.edition_id WHERE c.edition_id=${editionId}::uuid AND c.deleted_at IS NULL AND ${preview ? sql`true` : sql`c.status='published' AND c.available_at<=clock_timestamp() AND NOT c.is_premium`} ORDER BY c.sort_order,c.id LIMIT 51 OFFSET ${(page - 1) * 50}`
-  )
+  const rows = await rawReaderRows(getDatabase().select(chapterProjection).from(c).innerJoin(ed,eq(ed.id,c.editionId)).where(and(eq(c.editionId,editionId),isNull(c.deletedAt),preview?undefined:rawPublicReaderChapter())).orderBy(asc(c.sortOrder),asc(c.id)).limit(51).offset((page-1)*50))
   return {
     data: preview
       ? rows.slice(0, 50)
@@ -51,9 +49,7 @@ export async function rawCheckReaderChapterAccess(
   id: string,
   preview = false
 ) {
-  const [raw] = await rawReaderRows(
-    sql`SELECT ${chapterProjection},(c.available_at<=clock_timestamp()) AS "isAvailable",e.story_id AS "storyId",e.translation_group_id AS "groupId" FROM chapter c JOIN edition e ON e.id=c.edition_id WHERE c.id=${id}::uuid AND c.deleted_at IS NULL AND e.deleted_at IS NULL`
-  )
+  const [raw] = await rawReaderRows(getDatabase().select({...chapterProjection,isAvailable:lte(c.availableAt,sql`clock_timestamp()`),storyId:ed.storyId,groupId:ed.translationGroupId}).from(c).innerJoin(ed,eq(ed.id,c.editionId)).where(and(eq(c.id,id),isNull(c.deletedAt),isNull(ed.deletedAt))))
   if (!raw) rawReaderError(404, "chapter_not_found")
   if (preview) {
     if (!actor) rawReaderError(401, "unauthorized")
@@ -67,9 +63,7 @@ export async function rawCheckReaderChapterAccess(
     )
   } else if (raw.status !== "published" || !raw.isAvailable)
     rawReaderError(404, "chapter_not_found")
-  const [premium] = await rawReaderRows(
-    sql`SELECT is_premium FROM chapter WHERE id=${id}::uuid`
-  )
+  const [premium] = await getDatabase().select({is_premium:c.isPremium}).from(c).where(eq(c.id,id))
   if (!preview && premium.is_premium)
     rawReaderError(403, "premium_chapter_unavailable")
   const { publication, editions } = await rawGetReaderStory(
@@ -93,15 +87,9 @@ export async function rawGetReaderChapter(
     preview
   )
   const [content, pages, neighbors] = await Promise.all([
-    rawReaderRows(
-      sql`SELECT id,chapter_id AS "chapterId",format,text FROM chapter_content WHERE chapter_id=${id}::uuid`
-    ),
-    rawReaderRows(
-      sql`SELECT id,page_number AS "pageNumber",media_asset_id AS "assetId",width,height,alt_text AS alt,${preview ? "/reader/studio/page/" : "/reader/page/"}||id::text AS url FROM chapter_page WHERE chapter_id=${id}::uuid AND media_asset_id IS NOT NULL ORDER BY page_number,id`
-    ),
-    rawReaderRows(
-      sql`(SELECT c.id,c.title,c.number,'previous' AS direction FROM chapter c WHERE c.edition_id=${raw.editionId}::uuid AND c.sort_order<${raw.sortOrder} AND c.deleted_at IS NULL AND c.status='published' AND c.available_at<=clock_timestamp() AND NOT c.is_premium ORDER BY c.sort_order DESC,c.id DESC LIMIT 1) UNION ALL (SELECT c.id,c.title,c.number,'next' AS direction FROM chapter c WHERE c.edition_id=${raw.editionId}::uuid AND c.sort_order>${raw.sortOrder} AND c.deleted_at IS NULL AND c.status='published' AND c.available_at<=clock_timestamp() AND NOT c.is_premium ORDER BY c.sort_order,c.id LIMIT 1)`
-    ),
+    rawReaderRows(getDatabase().select({id:cc.id,chapterId:cc.chapterId,format:cc.format,text:cc.text}).from(cc).where(eq(cc.chapterId,id))),
+    rawReaderRows(getDatabase().select({id:cp.id,pageNumber:cp.pageNumber,assetId:cp.mediaAssetId,width:cp.width,height:cp.height,alt:cp.altText,url:sql`${preview?"/internal/reader/studio/page/":"/internal/reader/page/"}||${cp.id}::text`}).from(cp).where(and(eq(cp.chapterId,id),isNotNull(cp.mediaAssetId))).orderBy(asc(cp.pageNumber),asc(cp.id))),
+    Promise.all([getDatabase().select({id:c.id,title:c.title,number:c.number,direction:sql`'previous'`}).from(c).where(and(eq(c.editionId,String(raw.editionId)),lt(c.sortOrder,Number(raw.sortOrder)),rawPublicReaderChapter())).orderBy(desc(c.sortOrder),desc(c.id)).limit(1),getDatabase().select({id:c.id,title:c.title,number:c.number,direction:sql`'next'`}).from(c).where(and(eq(c.editionId,String(raw.editionId)),gt(c.sortOrder,Number(raw.sortOrder)),rawPublicReaderChapter())).orderBy(asc(c.sortOrder),asc(c.id)).limit(1)]).then(rows=>rows.flat()),
   ])
   let canReview = false
   if (preview && actor) {
@@ -154,36 +142,26 @@ export async function rawCreateReaderChapter(
       e.translation_group_id ? String(e.translation_group_id) : null
     )
     if (v.volumeId) {
-      const [vol] = await rawReaderRows(
-        sql`SELECT 1 FROM volume WHERE id=${v.volumeId}::uuid AND edition_id=${editionId}::uuid`,
-        tx
-      )
-      if (!vol) rawReaderError(400, "volume_edition_mismatch")
+      const [volume] = await tx.select({id:vol.id}).from(vol).where(and(eq(vol.id,v.volumeId),eq(vol.editionId,editionId)))
+      if (!volume) rawReaderError(400, "volume_edition_mismatch")
     }
     const text = cleanNovelText(v.text),
-      [c] = await rawReaderRows(
-        sql`INSERT INTO chapter(edition_id,volume_id,slug,number,sort_order,title,content_type,created_by_user_id,page_count,word_count,source_note) VALUES(${editionId}::uuid,${v.volumeId}::uuid,${v.slug},${v.number},${v.sortOrder},${v.title},${v.contentType},${actor.id}::uuid,${v.pages.length},${text.trim() ? text.trim().split(/\s+/u).length : 0},${v.sourceNote}) RETURNING id,version`,
-        tx
-      )
-    await tx.execute(
-      sql`INSERT INTO chapter_content(chapter_id,format,text) VALUES(${c.id}::uuid,'plain_text',${text})`
-    )
+      [chapter] = await tx.insert(c).values({editionId,volumeId:v.volumeId,slug:v.slug,number:v.number,sortOrder:v.sortOrder,title:v.title,contentType:v.contentType,createdByUserId:actor.id,pageCount:v.pages.length,wordCount:text.trim()?text.trim().split(/\s+/u).length:0,sourceNote:v.sourceNote}).returning({id:c.id,version:c.version})
+    await tx.insert(cc).values({chapterId:chapter.id,format:"plain_text",text})
     for (let i = 0; i < v.pages.length; i++) {
       const p = v.pages[i]
-      await tx.execute(
-        sql`INSERT INTO chapter_page(chapter_id,page_number,image_url,media_asset_id,width,height,alt_text) VALUES(${c.id}::uuid,${i + 1},'',${p.assetId}::uuid,${p.width},${p.height},${p.alt})`
-      )
+      await tx.insert(cp).values({chapterId:chapter.id,pageNumber:i+1,imageUrl:"",mediaAssetId:p.assetId,width:p.width,height:p.height,altText:p.alt})
     }
     await rawWriteReaderChapterSnapshot(
       tx,
-      String(c.id),
+      chapter.id,
       actor,
       v.pages,
       text,
       1,
       v.contentType
     )
-    return c
+    return chapter
   })
 }
 
@@ -202,11 +180,9 @@ export async function rawUpdateReaderChapter(
     )
   return getDatabase().transaction(async (tx) => {
     await rawLockReaderActor(actor, tx)
-    await tx.execute(
-      sql`SELECT id FROM chapter WHERE id=${id}::uuid FOR UPDATE`
-    )
-    const c = await rawRequireChapterById(id, tx),
-      e = await rawRequireEditionById(String(c.edition_id), tx)
+    await tx.select({id:c.id}).from(c).where(eq(c.id,id)).for("update")
+    const current = await rawRequireChapterById(id, tx),
+      e = await rawRequireEditionById(String(current.edition_id), tx)
     await rawCheckReaderEditor(
       actor,
       String(e.story_id),
@@ -215,44 +191,26 @@ export async function rawUpdateReaderChapter(
       tx,
       e.translation_group_id ? String(e.translation_group_id) : null
     )
-    if (c.version !== v.version)
+    if (current.version !== v.version)
       rawReaderError(409, "chapter_version_conflict")
     if (v.volumeId) {
-      const [vol] = await rawReaderRows(
-        sql`SELECT 1 FROM volume WHERE id=${v.volumeId}::uuid AND edition_id=${e.id}::uuid`,
-        tx
-      )
-      if (!vol) rawReaderError(400, "volume_edition_mismatch")
+      const [volume] = await tx.select({id:vol.id}).from(vol).where(and(eq(vol.id,v.volumeId),eq(vol.editionId,String(e.id))))
+      if (!volume) rawReaderError(400, "volume_edition_mismatch")
     }
-    const [old] = await rawReaderRows(
-        sql`SELECT text FROM chapter_content WHERE chapter_id=${id}::uuid`,
-        tx
-      ),
+    const [old] = await tx.select({text:cc.text}).from(cc).where(eq(cc.chapterId,id)),
       text = cleanNovelText(v.text ?? String(old?.text ?? ""))
     if (v.pages) {
-      await tx.execute(
-        sql`DELETE FROM chapter_page WHERE chapter_id=${id}::uuid`
-      )
+      await tx.delete(cp).where(eq(cp.chapterId,id))
       for (let i = 0; i < v.pages.length; i++) {
         const p = v.pages[i]
-        await tx.execute(
-          sql`INSERT INTO chapter_page(chapter_id,page_number,image_url,media_asset_id,width,height,alt_text) VALUES(${id}::uuid,${i + 1},'',${p.assetId}::uuid,${p.width},${p.height},${p.alt})`
-        )
+        await tx.insert(cp).values({chapterId:id,pageNumber:i+1,imageUrl:"",mediaAssetId:p.assetId,width:p.width,height:p.height,altText:p.alt})
       }
     }
     const pages =
       v.pages ??
-      (await rawReaderRows(
-        sql`SELECT media_asset_id AS "assetId",width,height,coalesce(alt_text,'') AS alt FROM chapter_page WHERE chapter_id=${id}::uuid ORDER BY page_number`,
-        tx
-      ))
-    await tx.execute(
-      sql`INSERT INTO chapter_content(chapter_id,format,text) VALUES(${id}::uuid,'plain_text',${text}) ON CONFLICT(chapter_id) DO UPDATE SET text=EXCLUDED.text,format='plain_text',updated_at=clock_timestamp()`
-    )
-    const [row] = await rawReaderRows(
-      sql`UPDATE chapter SET slug=${v.slug ?? c.slug},title=${v.title ?? c.title},number=${v.number ?? c.number},sort_order=${v.sortOrder ?? c.sort_order},volume_id=${v.volumeId === undefined ? c.volume_id : v.volumeId}::uuid,content_type=${v.contentType ?? c.content_type},source_note=${v.sourceNote ?? c.source_note},status='draft',review_requested=false,page_count=${pages.length},word_count=${text.trim() ? text.trim().split(/\s+/u).length : 0},version=version+1,updated_at=clock_timestamp() WHERE id=${id}::uuid AND version=${v.version} RETURNING id,version`,
-      tx
-    )
+      (await tx.select({assetId:cp.mediaAssetId,width:cp.width,height:cp.height,alt:sql<string>`coalesce(${cp.altText},'')`}).from(cp).where(eq(cp.chapterId,id)).orderBy(asc(cp.pageNumber)))
+    await tx.insert(cc).values({chapterId:id,format:"plain_text",text}).onConflictDoUpdate({target:cc.chapterId,set:{text,format:"plain_text",updatedAt:sql`clock_timestamp()`}})
+    const [row] = await tx.update(c).set({slug:v.slug??c.slug,title:v.title??c.title,number:v.number??c.number,sortOrder:v.sortOrder??c.sortOrder,volumeId:v.volumeId===undefined?c.volumeId:v.volumeId,contentType:v.contentType??c.contentType,sourceNote:v.sourceNote??c.sourceNote,status:"draft",reviewRequested:false,pageCount:pages.length,wordCount:text.trim()?text.trim().split(/\s+/u).length:0,version:sql`${c.version}+1`,updatedAt:sql`clock_timestamp()`}).where(and(eq(c.id,id),eq(c.version,v.version))).returning({id:c.id,version:c.version})
     if (!row) rawReaderError(409, "chapter_version_conflict")
     await rawWriteReaderChapterSnapshot(
       tx,
@@ -261,7 +219,7 @@ export async function rawUpdateReaderChapter(
       pages,
       text,
       Number(row.version),
-      String(v.contentType ?? c.content_type)
+      String(v.contentType ?? current.content_type)
     )
     await rawAppendReaderEvent(
       tx,
@@ -284,8 +242,8 @@ export async function rawTransitionReaderChapter(
   const v = publicationAction.parse(input)
   if (v.action === "restore") {
     if (!v.revision) rawReaderError(400, "revision_required")
-    const c = await rawRequireChapterById(id),
-      e = await rawRequireEditionById(String(c.edition_id))
+    const current = await rawRequireChapterById(id),
+      e = await rawRequireEditionById(String(current.edition_id))
     await rawCheckReaderEditor(
       actor,
       String(e.story_id),
@@ -294,9 +252,7 @@ export async function rawTransitionReaderChapter(
       undefined,
       e.translation_group_id ? String(e.translation_group_id) : null
     )
-    const [r] = await rawReaderRows(
-      sql`SELECT * FROM novel_chapter_revision WHERE chapter_id=${id}::uuid AND revision_number=${v.revision}`
-    )
+    const [r] = await rawReaderRows(getDatabase().select(rawReaderColumns(nr)).from(nr).where(and(eq(nr.chapterId,id),eq(nr.revisionNumber,v.revision))))
     if (!r) rawReaderError(404, "revision_not_found")
     const snapshot = r.structured_content as {
       pages?: unknown[]
@@ -321,11 +277,9 @@ export async function rawTransitionReaderChapter(
   }
   return getDatabase().transaction(async (tx) => {
     await rawLockReaderActor(actor, tx)
-    await tx.execute(
-      sql`SELECT id FROM chapter WHERE id=${id}::uuid FOR UPDATE`
-    )
-    const c = await rawRequireChapterById(id, tx),
-      e = await rawRequireEditionById(String(c.edition_id), tx)
+    await tx.select({id:c.id}).from(c).where(eq(c.id,id)).for("update")
+    const current = await rawRequireChapterById(id, tx),
+      e = await rawRequireEditionById(String(current.edition_id), tx)
     await rawCheckReaderEditor(
       actor,
       String(e.story_id),
@@ -334,30 +288,21 @@ export async function rawTransitionReaderChapter(
       tx,
       e.translation_group_id ? String(e.translation_group_id) : null
     )
-    if (c.version !== v.version)
+    if (current.version !== v.version)
       rawReaderError(409, "chapter_version_conflict")
     const s = await rawRequireStoryById(String(e.story_id), tx)
     if (["publish", "schedule"].includes(v.action)) {
       if (s.publishing_state !== "published" || s.rights_status === "unknown")
         rawReaderError(409, "publish_story_first")
-      const [content] = await rawReaderRows(
-        sql`SELECT text FROM chapter_content WHERE chapter_id=${id}::uuid`,
-        tx
-      )
-      const [pages] = await rawReaderRows(
-        sql`SELECT count(*)::int n FROM chapter_page WHERE chapter_id=${id}::uuid AND media_asset_id IS NOT NULL`,
-        tx
-      )
+      const [content] = await tx.select({text:cc.text}).from(cc).where(eq(cc.chapterId,id))
+      const [pages] = await tx.select({n:count()}).from(cp).where(and(eq(cp.chapterId,id),isNotNull(cp.mediaAssetId)))
       if (
-        (c.content_type !== "images" && !String(content?.text ?? "").trim()) ||
-        (c.content_type !== "text" && !Number(pages.n))
+        (current.content_type !== "images" && !String(content?.text ?? "").trim()) ||
+        (current.content_type !== "text" && !Number(pages.n))
       )
         rawReaderError(409, "chapter_content_required")
-      if (c.content_type !== "text") {
-        const assets = await rawReaderRows(
-          sql`SELECT media_asset_id FROM chapter_page WHERE chapter_id=${id}::uuid ORDER BY page_number`,
-          tx
-        )
+      if (current.content_type !== "text") {
+        const assets = await tx.select({media_asset_id:cp.mediaAssetId}).from(cp).where(eq(cp.chapterId,id)).orderBy(asc(cp.pageNumber))
         await rawInspectReaderAssets(
           assets.map((p) => String(p.media_asset_id))
         )
@@ -378,15 +323,10 @@ export async function rawTransitionReaderChapter(
             : v.action === "hide"
               ? "hidden"
               : "removed"
-    const [row] = await rawReaderRows(
-      sql`UPDATE chapter SET status=${status},review_requested=${v.action === "submit"},reviewed_by_user_id=${v.action === "submit" ? null : actor.id}::uuid,published_at=CASE WHEN ${v.action === "publish"} THEN clock_timestamp() ELSE published_at END,available_at=CASE WHEN ${v.action === "publish"} THEN clock_timestamp() WHEN ${v.action === "schedule"} THEN ${v.availableAt ?? null}::timestamp ELSE available_at END,version=version+1,updated_at=clock_timestamp() WHERE id=${id}::uuid AND version=${v.version} RETURNING id,version`,
-      tx
-    )
+    const [row] = await tx.update(c).set({status,reviewRequested:v.action==="submit",reviewedByUserId:v.action==="submit"?null:actor.id,publishedAt:v.action==="publish"?sql`clock_timestamp()`:c.publishedAt,availableAt:v.action==="publish"?sql`clock_timestamp()`:v.action==="schedule"?sql`${v.availableAt??null}::timestamp`:c.availableAt,version:sql`${c.version}+1`,updatedAt:sql`clock_timestamp()`}).where(and(eq(c.id,id),eq(c.version,v.version))).returning({id:c.id,version:c.version})
     if (!row) rawReaderError(409, "chapter_version_conflict")
     if (["publish", "schedule"].includes(v.action))
-      await tx.execute(
-        sql`UPDATE novel_chapter_revision SET status=${v.action === "publish" ? "published" : "review"}::novel_revision_status_enum WHERE chapter_id=${id}::uuid AND revision_number=(SELECT max(revision_number) FROM novel_chapter_revision WHERE chapter_id=${id}::uuid)`
-      )
+      await tx.update(nr).set({status:v.action==="publish"?"published":"review"}).where(and(eq(nr.chapterId,id),eq(nr.revisionNumber,tx.select({value:max(nr.revisionNumber)}).from(nr).where(eq(nr.chapterId,id)))))
     await rawAppendReaderEvent(
       tx,
       "chapter",
@@ -401,12 +341,12 @@ export async function rawTransitionReaderChapter(
 
 export async function rawRequireChapterById(
   id: string,
-  tx: Pick<Database, "execute"> | ReaderTransaction = getDatabase()
+  tx: Database | ReaderTransaction = getDatabase()
 ) {
-  const [c] = await rawReaderRows(
-    sql`SELECT * FROM chapter WHERE id=${id}::uuid AND deleted_at IS NULL`,
-    tx
-  )
-  if (!c) rawReaderError(404, "chapter_not_found")
-  return c
+  const [chapter] = await rawReaderRows(tx.select(rawReaderColumns(c)).from(c).where(and(eq(c.id,id),isNull(c.deletedAt))))
+  if (!chapter) rawReaderError(404, "chapter_not_found")
+  return chapter
+}
+export async function rawGetReaderPageAsset(id:string){
+ const [row]=await getDatabase().select({chapter_id:cp.chapterId,media_asset_id:cp.mediaAssetId}).from(cp).where(and(eq(cp.id,id),isNotNull(cp.mediaAssetId)));return row
 }

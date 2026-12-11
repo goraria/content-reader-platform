@@ -1,7 +1,9 @@
 import "server-only"
-import { sql } from "drizzle-orm"
+import {and,asc,desc,eq,gt,inArray,isNull,lt,lte,max,ne,or,sql} from "drizzle-orm"
+import {chaptersTable as c,editionsTable as e,storiesTable as s,readerOutboxTable as o,novelChapterRevisionsTable as nr,chapterContentsTable as cc,readingProgressTable as rp,userTable as u} from "@/database/schema"
 import { getDatabase } from "@/database"
-import { rawReaderRows, rawReaderPublicSql } from "@/models/index"
+import { rawReaderRows,rawReaderColumns } from "@/models/index"
+import {rawPublicReaderStory,rawPublicReaderChapter} from "@/models/story"
 import { rawReaderPlatformRequest } from "@/services/reader-platform"
 import { rawFilterReaderPolicy } from "@/services/reader-policy"
 import { appUrl } from "@/utils/environment"
@@ -14,40 +16,22 @@ export async function rawDispatchReaderEvents(onlyIds?: string[]) {
 export async function rawPublishReaderScheduled(onlyIds?: string[]) {
   if (onlyIds?.length === 0) return { published: 0 }
   return getDatabase().transaction(async (tx) => {
-    const due = await rawReaderRows(
-      sql`WITH due AS (SELECT c.id FROM chapter c JOIN edition e ON e.id=c.edition_id JOIN story s ON s.id=e.story_id WHERE c.status='scheduled' AND c.available_at<=clock_timestamp() AND c.deleted_at IS NULL AND e.deleted_at IS NULL AND ${rawReaderPublicSql()} ${
-        onlyIds
-          ? sql`AND c.id IN (${sql.join(
-              onlyIds.map((id) => sql`${id}::uuid`),
-              sql`,`
-            )})`
-          : sql``
-      } ORDER BY c.available_at,c.id FOR UPDATE OF c SKIP LOCKED LIMIT 25) UPDATE chapter c SET status='published',published_at=clock_timestamp(),version=version+1,updated_at=clock_timestamp() FROM due WHERE c.id=due.id RETURNING c.id,c.version,c.reviewed_by_user_id`,
-      tx
-    )
-    for (const c of due) {
-      await tx.execute(
-        sql`INSERT INTO reader_outbox(resource_type,resource_id,event_type,actor_id,revision) VALUES('chapter',${c.id}::uuid,'chapter.published',${c.reviewed_by_user_id}::uuid,${c.version}) ON CONFLICT DO NOTHING`
-      )
-      await tx.execute(
-        sql`UPDATE novel_chapter_revision SET status='published' WHERE chapter_id=${c.id}::uuid AND revision_number=(SELECT max(revision_number) FROM novel_chapter_revision WHERE chapter_id=${c.id}::uuid)`
-      )
+    const picked = await tx.select({id:c.id}).from(c).innerJoin(e,eq(e.id,c.editionId)).innerJoin(s,eq(s.id,e.storyId)).where(and(eq(c.status,"scheduled"),lte(c.availableAt,sql`clock_timestamp()`),isNull(c.deletedAt),isNull(e.deletedAt),rawPublicReaderStory(),onlyIds?inArray(c.id,onlyIds):undefined)).orderBy(asc(c.availableAt),asc(c.id)).limit(25).for("update",{of:c,skipLocked:true})
+    const due = picked.length ? await tx.update(c).set({status:"published",publishedAt:sql`clock_timestamp()`,version:sql`${c.version}+1`,updatedAt:sql`clock_timestamp()`}).where(inArray(c.id,picked.map(row=>row.id))).returning({id:c.id,version:c.version,reviewed_by_user_id:c.reviewedByUserId}) : []
+    for (const chapter of due) {
+      await tx.insert(o).values({resourceType:"chapter",resourceId:chapter.id,eventType:"chapter.published",actorId:chapter.reviewed_by_user_id,revision:chapter.version}).onConflictDoNothing()
+      await tx.update(nr).set({status:"published"}).where(and(eq(nr.chapterId,chapter.id),eq(nr.revisionNumber,tx.select({value:max(nr.revisionNumber)}).from(nr).where(eq(nr.chapterId,chapter.id)))))
     }
     return { published: due.length }
   })
 }
 async function dispatchReaderOutbox(onlyIds?: string[]) {
   const lease = crypto.randomUUID(),
-    jobs = await rawReaderRows(
-      sql`WITH picked AS(SELECT id FROM reader_outbox WHERE status<>'delivered' AND attempts<20 AND available_at<=clock_timestamp() AND (lease_until IS NULL OR lease_until<clock_timestamp()) ${
-        onlyIds
-          ? sql`AND resource_id IN (${sql.join(
-              onlyIds.map((id) => sql`${id}::uuid`),
-              sql`,`
-            )})`
-          : sql``
-      } ORDER BY created_at,id FOR UPDATE SKIP LOCKED LIMIT 1) UPDATE reader_outbox o SET status='processing',lease_token=${lease}::uuid,lease_until=clock_timestamp()+interval '180 seconds',attempts=attempts+1 FROM picked WHERE o.id=picked.id RETURNING o.*`
-    )
+    jobs = await getDatabase().transaction(async tx=>{
+      const picked=await tx.select({id:o.id}).from(o).where(and(ne(o.status,"delivered"),lt(o.attempts,20),lte(o.availableAt,sql`clock_timestamp()`),or(isNull(o.leaseUntil),lt(o.leaseUntil,sql`clock_timestamp()`)),onlyIds?inArray(o.resourceId,onlyIds):undefined)).orderBy(asc(o.createdAt),asc(o.id)).limit(1).for("update",{skipLocked:true})
+      if(!picked.length)return []
+      return rawReaderRows(tx.update(o).set({status:"processing",leaseToken:lease,leaseUntil:sql`clock_timestamp()+interval '180 seconds'`,attempts:sql`${o.attempts}+1`}).where(eq(o.id,picked[0].id)).returning(rawReaderColumns(o)))
+    })
   let delivered = 0,
     failed = 0
   for (const job of jobs) {
@@ -68,30 +52,26 @@ async function dispatchReaderOutbox(onlyIds?: string[]) {
         )
         stage = "discovery"
       } else if (stage === "discovery") {
-        const [s] = await rawReaderRows(
-          job.resource_type === "story"
-            ? sql`SELECT s.id,s.title,s.description AS content,s.version,s.created_at,s.updated_at,${rawReaderPublicSql()} AS visible FROM story s WHERE s.id=${job.resource_id}::uuid`
-            : sql`SELECT c.id,s.title||' — '||coalesce(c.title,c.number) AS title,cc.text AS content,c.version,c.created_at,c.updated_at,(${rawReaderPublicSql()} AND e.deleted_at IS NULL AND c.deleted_at IS NULL AND c.status='published' AND c.available_at<=clock_timestamp() AND NOT c.is_premium) AS visible FROM chapter c JOIN edition e ON e.id=c.edition_id JOIN story s ON s.id=e.story_id LEFT JOIN chapter_content cc ON cc.chapter_id=c.id WHERE c.id=${job.resource_id}::uuid`
-        )
-        if (s) {
-          const [event] = await rawReaderRows(
-            sql`SELECT id FROM reader_outbox WHERE resource_type=${job.resource_type} AND resource_id=${job.resource_id}::uuid ORDER BY revision DESC,created_at DESC,id DESC LIMIT 1`
-          )
+        const [document] = await rawReaderRows(job.resource_type === "story"
+          ? getDatabase().select({id:s.id,title:s.title,content:s.description,version:s.version,created_at:s.createdAt,updated_at:s.updatedAt,visible:rawPublicReaderStory()}).from(s).where(eq(s.id,String(job.resource_id)))
+          : getDatabase().select({id:c.id,title:sql`${s.title}||' — '||coalesce(${c.title},${c.number})`,content:cc.text,version:c.version,created_at:c.createdAt,updated_at:c.updatedAt,visible:and(rawPublicReaderStory(),isNull(e.deletedAt),rawPublicReaderChapter())!}).from(c).innerJoin(e,eq(e.id,c.editionId)).innerJoin(s,eq(s.id,e.storyId)).leftJoin(cc,eq(cc.chapterId,c.id)).where(eq(c.id,String(job.resource_id))))
+        if (document) {
+          const [event] = await getDatabase().select({id:o.id}).from(o).where(and(eq(o.resourceType,String(job.resource_type)),eq(o.resourceId,String(job.resource_id)))).orderBy(desc(o.revision),desc(o.createdAt),desc(o.id)).limit(1)
           await rawReaderPlatformRequest("discovery", "/discovery/sync", "POST", [
             {
               id: event.id,
               resourceType: job.resource_type,
               resourceId: job.resource_id,
-              revision: Number(s.version),
-              operation: s.visible ? "upsert" : "delete",
-              ...(s.visible
+              revision: Number(document.version),
+              operation: document.visible ? "upsert" : "delete",
+              ...(document.visible
                 ? {
                     document: {
-                      title: readerIndexText(s.title, 500),
-                      content: readerIndexText(s.content, 50000),
+                      title: readerIndexText(document.title, 500),
+                      content: readerIndexText(document.content, 50000),
                       visibility: "private",
-                      sourceCreatedAt: s.created_at,
-                      sourceUpdatedAt: s.updated_at,
+                      sourceCreatedAt: document.created_at,
+                      sourceUpdatedAt: document.updated_at,
                     },
                   }
                 : {}),
@@ -104,9 +84,7 @@ async function dispatchReaderOutbox(onlyIds?: string[]) {
           job.event_type === "chapter.published" &&
           (await rawFilterReaderPolicy([{ id: job.resource_id }])).length
         ) {
-          const recipients = await rawReaderRows(
-            sql`SELECT u.id,u.external_user_id,u.name,u.email,c.id AS chapter_id FROM chapter c JOIN edition e ON e.id=c.edition_id JOIN story s ON s.id=e.story_id JOIN reading_progress rp ON rp.story_id=s.id AND rp.in_library JOIN "user" u ON u.id=rp.user_id WHERE c.id=${job.resource_id}::uuid AND c.status='published' AND c.available_at<=clock_timestamp() AND NOT c.is_premium AND c.deleted_at IS NULL AND e.deleted_at IS NULL AND ${rawReaderPublicSql()} AND s.rating IN ('everyone','teen') AND u.status='active' AND u.sso_status='active' AND u.deleted_at IS NULL AND u.id>${cursor ?? "00000000-0000-0000-0000-000000000000"}::uuid ORDER BY u.id LIMIT 8`
-          )
+          const recipients = await getDatabase().select({id:u.id,external_user_id:u.externalUserId,name:u.name,email:u.email,chapter_id:c.id}).from(c).innerJoin(e,eq(e.id,c.editionId)).innerJoin(s,eq(s.id,e.storyId)).innerJoin(rp,and(eq(rp.storyId,s.id),eq(rp.inLibrary,true))).innerJoin(u,eq(u.id,rp.userId)).where(and(eq(c.id,String(job.resource_id)),rawPublicReaderChapter(),isNull(e.deletedAt),rawPublicReaderStory(),inArray(s.rating,["everyone","teen"]),eq(u.status,"active"),eq(u.ssoStatus,"active"),isNull(u.deletedAt),gt(u.id,String(cursor??"00000000-0000-0000-0000-000000000000")))).orderBy(asc(u.id)).limit(8)
           await Promise.all(
             recipients.map((r) =>
               rawReaderPlatformRequest(
@@ -134,14 +112,10 @@ async function dispatchReaderOutbox(onlyIds?: string[]) {
         } else stage = "done"
       }
       const complete = stage === "done"
-      await getDatabase().execute(
-        sql`UPDATE reader_outbox SET stage=${stage},notification_cursor=${cursor ?? null}::uuid,status=${complete ? "delivered" : "pending"},attempts=0,completed_at=${complete ? new Date().toISOString() : null}::timestamptz,lease_token=NULL,lease_until=NULL,last_error=NULL,available_at=clock_timestamp() WHERE id=${job.id}::uuid AND lease_token=${lease}::uuid`
-      )
+      await getDatabase().update(o).set({stage,notificationCursor:cursor?String(cursor):null,status:complete?"delivered":"pending",attempts:0,completedAt:complete?new Date():null,leaseToken:null,leaseUntil:null,lastError:null,availableAt:sql`clock_timestamp()`}).where(and(eq(o.id,String(job.id)),eq(o.leaseToken,lease)))
       if (complete) delivered++
     } catch {
-      await getDatabase().execute(
-        sql`UPDATE reader_outbox SET status='failed',last_error='platform_unavailable',available_at=clock_timestamp()+${Math.min(3600, 2 ** Math.min(Number(job.attempts), 12))}*interval '1 second',lease_token=NULL,lease_until=NULL WHERE id=${job.id}::uuid AND lease_token=${lease}::uuid`
-      )
+      await getDatabase().update(o).set({status:"failed",lastError:"platform_unavailable",availableAt:sql`clock_timestamp()+${Math.min(3600,2**Math.min(Number(job.attempts),12))}*interval '1 second'`,leaseToken:null,leaseUntil:null}).where(and(eq(o.id,String(job.id)),eq(o.leaseToken,lease)))
       failed++
     }
   }

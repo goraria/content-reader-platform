@@ -9,7 +9,8 @@ vi.mock("@/services/reader-media", async (original) => ({
   rawInspectReaderAssets: f.assets,
 }))
 import { getDatabase } from "@/database"
-import { rawReaderRows, rawCheckReaderEditor, type ReaderActor } from "@/models/index"
+import { rawCheckReaderEditor, type ReaderActor } from "@/models/index"
+import { fixtureReaderRows as rawReaderRows } from "./sql-fixture"
 import { rawCreateReaderStory, rawPublishReaderStory, rawUpdateReaderStory, rawCreateReaderReference } from "@/models/story"
 import { rawCreateReaderEdition, rawUpdateReaderEdition } from "@/models/edition"
 import { rawCreateReaderVolume, rawUpdateReaderVolume, rawListReaderVolumes } from "@/models/volume"
@@ -387,7 +388,7 @@ it("returns actual ordered page bindings without allowing browser image URLs", a
   const data = await rawGetReaderChapter(null, String(c.id))
   expect(data.pages.map((p) => p.pageNumber)).toEqual([1, 2])
   expect(
-    data.pages.every((p) => String(p.url).startsWith("/reader/page/"))
+    data.pages.every((p) => String(p.url).startsWith("/internal/reader/page/"))
   ).toBe(true)
 })
 it("returns neighboring chapters across non-contiguous sort orders", async () => {

@@ -1,4 +1,8 @@
 import {
+  Bolt,
+  LayoutDashboard,
+  Globe,
+  Server,
   BadgeCheck,
   Bell,
   BookOpen,
@@ -15,9 +19,10 @@ import {
   Tags,
   UserRound,
   Users,
-} from "@gorth-com/primitive/cores/lucide"
+} from "@gorth-com/primitive/cores/lucide";
+import { secondary, serviceSettingsNavigation, tertiary } from "@/utils/settings-navigation";
 
-import type { User } from "@/utils/interface"
+import type { User } from "@/modules/utils/interface"
 
 export const publicPrefixes = [
   "/demo",
@@ -52,10 +57,6 @@ export const visitor: User = {
   username: null,
 }
 
-export const navDropdown = [
-  { title: "Account", url: "/account", icon: BadgeCheck },
-  { title: "Settings", url: "/setting", icon: Settings },
-]
 
 export const navShortcut = [
   {
@@ -141,12 +142,13 @@ export const mainSidebar = {
     { title: "Publishing desk", url: "/studio", icon: BookOpen },
     { title: "Safety & appeals", url: "/moderation", icon: BadgeCheck },
     { title: "Membership", url: "/billing", icon: KeySquare },
-    { title: "Reading settings", url: "/setting", icon: Settings },
+    { title: "Reading settings", url: "/settings/reading", icon: Settings },
     { title: "Content search", url: "/search", icon: Search },
+    ...secondary,
   ],
   projects: [],
   navShortcut,
-  navDropdown,
+  navDropdown: tertiary,
   navSignal,
 }
 
@@ -174,3 +176,30 @@ export const mainFooter = {
     },
   ],
 }
+
+export const dashboardSidebar = {
+  brand: { name: appGlobal.name, logo: "/brand/sidebar.svg" },
+  navSecondary: secondary,
+  navDropdown: tertiary,
+  navSignal: [],
+  projects: [],
+};
+
+export const roleSidebars = {
+  user: { ...dashboardSidebar, navMain: [{ title: "Dashboard", url: "/user", icon: LayoutDashboard }] },
+  vice: { ...dashboardSidebar, navMain: [{ title: "Dashboard", url: "/vice", icon: LayoutDashboard }] },
+};
+
+export const adminSidebar = {
+  ...dashboardSidebar,
+  navMain: [
+    { title: "Administration", url: "/admin", icon: LayoutDashboard },
+    { title: "External origins", url: "/admin/external-origin", icon: Globe },
+    { title: "Services", url: "/admin/service", icon: Server },
+  ],
+};
+
+export const settingsSidebar = {
+  ...dashboardSidebar,
+  navMain: [{ title: "General", url: "/settings", icon: Bolt }, ...serviceSettingsNavigation],
+};

@@ -6,14 +6,8 @@ vi.mock("@/utils/environment", () => ({
   authUrl: "https://sso.test",
   oauthClientId: "existing-reader",
   oauthClientSecret: "fixture-only",
-  oauthAudience: "https://reader.test",
-  oauthNotifyAudience: "https://notify.test",
-  oauthResourceAudience: "https://resource.test",
-  oauthMediaAudience: "https://media.test",
-  oauthDiscoveryAudience: "https://discovery.test",
-  oauthInsightAudience: "https://insight.test",
 }))
-vi.mock("@/utils/fetcher", () => ({ fetcher: f.http }))
+vi.mock("@gorth-com/structure/utils/requester", () => ({ requester: f.http }))
 vi.mock("better-auth/oauth2", () => ({
   clientCredentialsTokenRequest: f.grant,
   requestToResourceInput: vi.fn(),
@@ -122,3 +116,13 @@ it("invalidates rejected grants and propagates provider outages without returnin
     readerPlatformRequest("media", "/media/asset", "GET")
   ).rejects.toBeTruthy()
 })
+
+vi.mock("@/services/platform-service", () => ({
+  resolvePlatformOrigin: async (endpoint: string) => ({
+    notification: "https://notify.test",
+    resource: "https://resource.test",
+    media: "https://media.test",
+    discovery: "https://discovery.test",
+    insight: "https://insight.test",
+  } as Record<string, string>)[endpoint],
+}));

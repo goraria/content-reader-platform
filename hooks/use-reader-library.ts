@@ -71,9 +71,12 @@ export function saveGuestReader(entry: ReaderEntry) {
 }
 export function useReaderLibrary(
   kind: "library" | "history" = "library",
-  page = 1
+  page = 1,
+  scope?: "device" | "account",
+  category?: LibraryCategory
 ) {
   const auth = useAuth(),
+    useAccount = scope !== "device" && auth.authenticated,
     raw = useSyncExternalStore(subscribe, snapshot, () => "[]"),
     guest = useMemo(() => {
       try {
@@ -84,20 +87,24 @@ export function useReaderLibrary(
     }, [raw]),
     q = useReaderQuery<{ data: ReaderEntry[]; hasMore: boolean }>(
       "/reader/me/library",
-      { history: kind === "history", page },
-      true,
+      { history: kind === "history", page, category },
+      useAccount,
       true
     ),
-    entries = auth.authenticated
+    entries = useAccount
       ? (q.data?.data ?? [])
-      : guest.filter((e) => (kind === "history" ? e.lastReadAt : e.inLibrary))
+      : guest.filter(
+          (e) =>
+            (!category || category === e.category) &&
+            (kind === "history" ? e.lastReadAt : e.inLibrary)
+        )
   async function save(
     id: string,
     source: ReaderSource,
     category: LibraryCategory = "reading",
     chapter?: string
   ) {
-    if (!auth.authenticated) {
+    if (!useAccount) {
       const old = guestReaderEntries().find((e) => e.id === id)
       saveGuestReader({
         ...old,
@@ -128,7 +135,7 @@ export function useReaderLibrary(
     return true
   }
   async function remove(id: string) {
-    if (auth.authenticated) {
+    if (useAccount) {
       await readerMutation(
         "/reader/me/library/" + id + "?history=" + (kind === "history"),
         {},
@@ -151,7 +158,7 @@ export function useReaderLibrary(
     return true
   }
   async function clear() {
-    if (auth.authenticated)
+    if (useAccount)
       await readerMutation(
         "/reader/me/library?history=" + (kind === "history"),
         {},
@@ -195,9 +202,10 @@ export function useReaderLibrary(
     remove,
     clear,
     importGuest,
-    isLoading: auth.loading || (auth.authenticated && q.isLoading),
-    isError: auth.authenticated && q.isError,
-    hasMore: auth.authenticated && q.data?.hasMore,
+    isLoading:
+      scope !== "device" && (auth.loading || (useAccount && q.isLoading)),
+    isError: useAccount && q.isError,
+    hasMore: useAccount && q.data?.hasMore,
     refetch: q.refetch,
   }
 }
