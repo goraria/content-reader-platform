@@ -240,7 +240,7 @@ export interface AppSessionCredentials {
     | "bannedAt"
     | "deletedAt"
   >
-  credentials: { accessToken: string }
+  credentials: { accessToken: string; audiences: string[] }
 }
 
 export interface User {
