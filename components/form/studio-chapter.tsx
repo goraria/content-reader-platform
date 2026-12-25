@@ -1,4 +1,5 @@
 "use client"
+import { DatePickerInput } from "@/components/shared/date-picker"
 import { useEffect, useId, useState } from "react"
 import { useForm, useStore } from "@gorth-com/primitive/cores/tanstack/form"
 import { Button } from "@gorth-com/primitive/custom/button"
@@ -341,15 +342,15 @@ export function ChapterScheduleForm({
           {(field) => (
             <Field data-invalid={!field.state.meta.isValid}>
               <FieldLabel htmlFor={id}>Ngày giờ xuất bản</FieldLabel>
-              <Input
+              <DatePickerInput
                 id={id}
                 name={field.name}
-                type="datetime-local"
+                withTime
                 disabled={disabled}
                 value={field.state.value}
                 onBlur={field.handleBlur}
                 aria-invalid={!field.state.meta.isValid}
-                onChange={(event) => field.handleChange(event.target.value)}
+                onValueChange={(next) => field.handleChange(next)}
               />
               <FieldError errors={field.state.meta.errors} />
             </Field>
